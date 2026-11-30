@@ -277,10 +277,10 @@ Each task supports the following fields:
 
 ### Define delete_already_discovered
 
-The `delete_already_discovered` flag controls whether devices found in previous discovery runs are kept:
+The `delete_already_discovered` flag controls retention for each discovery entry in MongoDB and the CSV backup.
 
-- If set to `true`, all devices discovered in the previous run under the same discovery key will be deleted. This ensures the list always reflects the most up-to-date set of devices.
-- If set to `false`, devices from earlier runs are retained and new devices are appended. This is useful when you want a cumulative list of all SNMP-enabled devices discovered over time.
+- `true` replaces the entry's earlier results with the results of the completed scan. A scan that finds zero devices clears that entry's results.
+- `false` keeps the entry's earlier results and adds distinct rows from the new scan. For example, a device that matches a different group appears in both rows. An identical row refreshes **Last seen** in MongoDB.
 
 ### Define device_rules
 

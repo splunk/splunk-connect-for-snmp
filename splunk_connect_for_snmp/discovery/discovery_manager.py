@@ -8,6 +8,7 @@ import re
 from celery import Task
 from celery.utils.log import get_task_logger
 from filelock import FileLock
+from pymongo.errors import PyMongoError
 from pysnmp.hlapi.v3arch.asyncio import (
     ContextData,
     ObjectIdentity,
@@ -15,10 +16,13 @@ from pysnmp.hlapi.v3arch.asyncio import (
     SnmpEngine,
     get_cmd,
 )
+from redbeat.schedulers import get_redis
 
+from splunk_connect_for_snmp.common.common import get_mongo_client
 from splunk_connect_for_snmp.common.csv_record_manager import CSVRecordManager
 from splunk_connect_for_snmp.common.discovery_record import DiscoveryRecord
 from splunk_connect_for_snmp.discovery.exceptions import DiscoveryError
+from splunk_connect_for_snmp.discovery.results import store_discovered_devices
 from splunk_connect_for_snmp.snmp.auth import get_discovery_auth, setup_transport_target
 
 logger = get_task_logger(__name__)
@@ -28,6 +32,7 @@ DISCOVERY_CSV_PATH = os.path.join(DISCOVERY_FOLDER_PATH, "discovery_devices.csv"
 DISCOVERY_LOCK_PATH = os.path.join(DISCOVERY_FOLDER_PATH, "discovery_devices.lock")
 SUBNET_DISCOVERY_CONCURRENCY = int(os.getenv("SUBNET_DISCOVERY_CONCURRENCY", 10))
 DEFAULT_GROUP_NAME = "default_group"
+MONGO_DB = os.getenv("MONGO_DB", "sc4snmp")
 
 
 class Discovery(Task):
@@ -246,7 +251,28 @@ class Discovery(Task):
             csv_service = CSVRecordManager(DISCOVERY_CSV_PATH)
             if delete_flag is True:
                 csv_service.delete_rows_by_key(discovery_name)
-            csv_service.create_rows(snmp_devices_detail, delete_flag)
+            csv_service.create_rows(snmp_devices_detail)
+
+    def save_results(self, snmp_devices_detail, discovery_record: DiscoveryRecord):
+        name = (discovery_record.discovery_name or "").strip()
+        replace = discovery_record.delete_already_discovered is True
+        # A worker on another node may finish the same entry concurrently. Hold the
+        # shared lock through both writes, with a lease covering the worker time limit.
+        with get_redis(self.app).lock(
+            f"sc4snmp:discovery-results:{MONGO_DB}:{name}",
+            timeout=self.app.conf.task_time_limit or 2400,
+            blocking_timeout=30,
+        ):
+            self.add_devices_detail_to_csv(snmp_devices_detail, replace, name)
+            try:
+                collection = get_mongo_client()[MONGO_DB].discovered_devices
+                store_discovered_devices(collection, snmp_devices_detail, name, replace)
+            except PyMongoError as error:
+                # Bulk write errors can include community strings in their details.
+                raise DiscoveryError(
+                    "Unable to save discovery results to MongoDB "
+                    f"({type(error).__name__}). The CSV backup was saved."
+                ) from None
 
     def do_work(self, discovery_record: DiscoveryRecord) -> list:
         try:
@@ -262,11 +288,7 @@ class Discovery(Task):
                 host_list, discovery_record
             )
 
-            self.add_devices_detail_to_csv(
-                snmp_devices_detail,
-                discovery_record.delete_already_discovered,
-                discovery_record.discovery_name,
-            )
+            self.save_results(snmp_devices_detail, discovery_record)
             logger.info(
                 f"SNMP discovery completed for '{discovery_record.discovery_name}'. "
                 f"Discovered {len(snmp_devices_detail)} devices"
