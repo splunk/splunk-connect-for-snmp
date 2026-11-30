@@ -12,7 +12,10 @@ from redbeat.schedulers import RedBeatSchedulerEntry
 
 from splunk_connect_for_snmp import customtaskmanager
 from splunk_connect_for_snmp.common import polling_jitter
-from splunk_connect_for_snmp.common.inventory_processor import InventoryRecordManager
+from splunk_connect_for_snmp.common.inventory_processor import (
+    FIRST_WALK_PENDING,
+    InventoryRecordManager,
+)
 from splunk_connect_for_snmp.common.inventory_record import InventoryRecord
 from splunk_connect_for_snmp.common.polling_jitter import (
     INITIAL_REGISTRATION,
@@ -402,25 +405,19 @@ def test_phasing_ipv6_keeps_existing_schedule_key(app):
 
 
 @pytest.mark.parametrize(
-    "retained_inventory,retained_walk,expiry,matched",
+    "retained_inventory,retained_walk,expiry",
     [
-        (False, False, False, 0),
-        (False, True, False, 0),
-        (True, False, False, 1),
-        (True, True, False, 1),
-        (False, False, True, 0),
+        (False, False, False),
+        (False, True, False),
+        (True, False, False),
+        (True, True, False),
+        (False, False, True),
     ],
 )
 def test_initial_classification_uses_prior_state(
-    app, retained_inventory, retained_walk, expiry, matched
+    app, retained_inventory, retained_walk, expiry
 ):
     mongo, manager = Mock(), Mock()
-    mongo.sc4snmp.inventory.find_one.return_value = (
-        {"_id": "retained"} if retained_inventory else None
-    )
-    mongo.sc4snmp.inventory.update_one.return_value = SimpleNamespace(
-        matched_count=matched, modified_count=1, upserted_id=None
-    )
     manager.walk_task_exists.return_value = retained_walk
     ir = InventoryRecord(
         address="192.0.2.1",
@@ -430,12 +427,31 @@ def test_initial_classification_uses_prior_state(
         smart_profiles=False,
     )
     order = []
-    mongo.sc4snmp.inventory.find_one.side_effect = lambda *a, **k: order.append(
-        "read"
-    ) or ({"_id": "retained"} if retained_inventory else None)
-    mongo.sc4snmp.inventory.update_one.side_effect = lambda *a, **k: order.append(
-        "write"
-    ) or SimpleNamespace(matched_count=matched, modified_count=1, upserted_id=None)
+    stored = {"_id": "inventory"} if retained_inventory else {}
+
+    def find_one(query, _projection):
+        order.append("read")
+        if FIRST_WALK_PENDING in query and not stored.get(FIRST_WALK_PENDING):
+            return None
+        return stored or None
+
+    def update_one(_query, update, upsert=False):
+        order.append("write" if upsert else "clear")
+        matched = bool(stored)
+        if upsert:
+            stored.update(_id="inventory")
+            if not matched:
+                stored.update(update.get("$setOnInsert", {}))
+        else:
+            stored.pop(FIRST_WALK_PENDING)
+        return SimpleNamespace(
+            matched_count=int(matched),
+            modified_count=int(matched),
+            upserted_id=None if matched else "inventory",
+        )
+
+    mongo.sc4snmp.inventory.find_one.side_effect = find_one
+    mongo.sc4snmp.inventory.update_one.side_effect = update_one
     InventoryRecordManager(mongo, manager).update(
         ir, {"profiles": "A", "walk_interval": "1800"}, {}, expiry
     )
@@ -445,7 +461,9 @@ def test_initial_classification_uses_prior_state(
         is should_phase
     )
     if not expiry:
-        assert order == ["read", "write"]
+        assert order[:2] == ["read", "write"]
+    assert ("clear" in order) is should_phase
+    assert FIRST_WALK_PENDING not in stored
 
 
 def test_credential_and_profile_changes_are_not_hash_inputs(app):

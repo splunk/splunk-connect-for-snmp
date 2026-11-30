@@ -11,6 +11,9 @@ import pymongo
 from splunk_connect_for_snmp.common import polling_jitter
 from splunk_connect_for_snmp.common.collection_manager import GroupsManager
 from splunk_connect_for_snmp.common.common import human_bool
+from splunk_connect_for_snmp.common.customised_json_formatter import (
+    CustomisedJSONFormatter,
+)
 from splunk_connect_for_snmp.common.inventory_record import InventoryRecord
 from splunk_connect_for_snmp.common.task_generator import WalkTaskGenerator
 from splunk_connect_for_snmp.poller import app
@@ -35,9 +38,7 @@ ALLOWED_KEYS_VALUES = [
 ]
 
 ENABLE_FULL_WALK = human_bool(os.getenv("ENABLE_FULL_WALK", "false").lower())
-from splunk_connect_for_snmp.common.customised_json_formatter import (
-    CustomisedJSONFormatter,
-)
+FIRST_WALK_PENDING = "_first_walk_pending"
 
 formatter = CustomisedJSONFormatter()
 logger = logging.getLogger(__name__)
@@ -210,9 +211,9 @@ class InventoryRecordManager:
         """
         Save inventory and request a WALK for new or changed records.
 
-        Check saved inventory and WALK state before the upsert to identify a
-        first registration. A missing schedule for a saved device, or a rebuild
-        after an expiry change, keeps its usual recovery timing.
+        Save first-WALK intent with a new inventory row so another loader can
+        finish the registration if it sees the row before the WALK exists.
+        Missing schedules for existing devices keep their usual recovery timing.
 
         :param inventory_record: Validated device inventory record
         :param new_source_record: Incoming CSV or UI record
@@ -221,42 +222,71 @@ class InventoryRecordManager:
 
         :return: None
         """
-        settings = polling_jitter.JITTER_SETTINGS
-        initial_registration = False
-        # Only a device absent from both inventory and WALK schedules gets an
-        # initial offset. Lost Redis schedules and expiry rebuilds need recovery
-        # timing so existing devices can resume polling promptly.
-        if settings.enabled and not expiry_time_changed:
+        # Only a device absent from both inventory and WALK schedules when
+        # registration begins gets an initial offset. The pending marker keeps
+        # that decision visible to another loader. Lost Redis schedules and
+        # expiry rebuilds need recovery timing so existing devices can resume
+        # polling promptly.
+        use_initial_jitter = (
+            polling_jitter.JITTER_SETTINGS.enabled and not expiry_time_changed
+        )
+        target = transform_address_to_key(
+            inventory_record.address, inventory_record.port
+        )
+        device = {"address": inventory_record.address, "port": inventory_record.port}
+
+        prior_inventory = None
+        mark_first_walk_pending = False
+        if use_initial_jitter:
             prior_inventory = self.inventory_collection.find_one(
-                {"address": inventory_record.address, "port": inventory_record.port},
-                {"_id": 1},
+                device, {"_id": 1, FIRST_WALK_PENDING: 1}
             )
-            initial_registration = (
+            mark_first_walk_pending = (
                 prior_inventory is None
-                and not self.periodic_object_collection.walk_task_exists(
-                    transform_address_to_key(
-                        inventory_record.address, inventory_record.port
-                    )
-                )
+                and not self.periodic_object_collection.walk_task_exists(target)
             )
+
         profiles = new_source_record["profiles"].split(";")
         walk_profile = self.return_walk_profile(runtime_profiles, profiles)
         if walk_profile:
             inventory_record.walk_interval = int(new_source_record["walk_interval"])
-        status = self.inventory_collection.update_one(
-            {"address": inventory_record.address, "port": inventory_record.port},
-            {"$set": inventory_record.asdict()},
-            upsert=True,
-        )
-        if status.matched_count == 0:
+        mongo_update = {"$set": inventory_record.asdict()}
+        if mark_first_walk_pending:
+            # Save the intent in the same write as the new device.
+            mongo_update["$setOnInsert"] = {FIRST_WALK_PENDING: True}
+        status = self.inventory_collection.update_one(device, mongo_update, upsert=True)
+        new_record = status.matched_count == 0
+        changed_record = bool(status.modified_count)
+
+        pending_query = {**device, FIRST_WALK_PENDING: True}
+        pending_inventory = None
+        if use_initial_jitter and (
+            prior_inventory is None or prior_inventory.get(FIRST_WALK_PENDING)
+        ):
+            # Another loader may have inserted the row or already saved its WALK.
+            pending_inventory = self.inventory_collection.find_one(
+                pending_query, {"_id": 1}
+            )
+        initial_registration = pending_inventory is not None
+
+        should_schedule_walk = True
+        if new_record:
             logger.info(f"New Record {inventory_record} {status.upserted_id}")
-        elif status.modified_count == 1 and status.upserted_id is None:
+            if mark_first_walk_pending and not initial_registration:
+                # If the other loader saved the WALK, keep its accepted deadline.
+                should_schedule_walk = (
+                    not self.periodic_object_collection.walk_task_exists(target)
+                )
+                if not should_schedule_walk:
+                    logger.debug(f"Preserving existing first WALK for {target}")
+        elif changed_record:
             logger.info(f"Modified Record {inventory_record}")
+            if initial_registration:
+                logger.debug(
+                    f"Inventory changed while first-WALK intent remains for {target}"
+                )
         else:
             logger.info(f"Unchanged Record {inventory_record}")
-            target = transform_address_to_key(
-                inventory_record.address, inventory_record.port
-            )
             if expiry_time_changed:
                 logger.info(
                     f"Task expiry time was modified, generating new tasks for record {inventory_record}"
@@ -267,19 +297,31 @@ class InventoryRecordManager:
                     f"(e.g. Redis/RedBeat was reset); re-registering it"
                 )
             else:
-                return
-        task_config = gen_walk_task(
-            inventory_record,
-            walk_profile,
-            new_source_record.get("group"),
-        )
-        # With jitter enabled, changes to an already phased WALK request now
-        # plus its saved offset. Missing schedules use recovery timing.
-        self.periodic_object_collection.manage_task(
-            initial_registration=initial_registration,
-            inventory_update=not initial_registration,
-            **task_config,
-        )
+                should_schedule_walk = False
+        if should_schedule_walk:
+            task_config = gen_walk_task(
+                inventory_record, walk_profile, new_source_record.get("group")
+            )
+            if initial_registration and not changed_record:
+                # Keep the accepted deadline if another loader created the WALK.
+                task_config.pop("run_immediately", None)
+            self.periodic_object_collection.manage_task(
+                initial_registration=initial_registration,
+                inventory_update=not initial_registration or changed_record,
+                **task_config,
+            )
+        # Clear the intent only after the WALK has been saved or found in Redis.
+        clear_pending = {"$unset": {FIRST_WALK_PENDING: ""}}
+        if pending_inventory is not None:
+            cleared = self.inventory_collection.update_one(
+                {"_id": pending_inventory["_id"], FIRST_WALK_PENDING: True},
+                clear_pending,
+            )
+            if not new_record and cleared.modified_count:
+                logger.debug(f"Cleared pending first-WALK intent for {target}")
+        elif not use_initial_jitter and should_schedule_walk and not new_record:
+            # A successful ordinary WALK can finish registration after a settings change.
+            self.inventory_collection.update_one(pending_query, clear_pending)
 
     def return_walk_profile(self, runtime_profiles, inventory_profiles):
         walk_profile = None

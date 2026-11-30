@@ -3,6 +3,7 @@ import csv
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 import yaml
@@ -68,19 +69,36 @@ def inventory_environment(app, monkeypatch, request):
     mongo = MagicMock()
     records = {}
 
+    def matching_inventory(query):
+        for identity, record in records.items():
+            if all(record.get(key) == value for key, value in query.items()):
+                return identity, record
+        return None, None
+
     def find_inventory(query, projection=None):
-        return copy.deepcopy(records.get((query["address"], query["port"])))
+        _, record = matching_inventory(query)
+        return copy.deepcopy(record)
 
     def update_inventory(query, update, upsert=False):
-        identity = (query["address"], query["port"])
-        previous = records.get(identity)
-        record = copy.deepcopy(update["$set"])
+        identity, previous = matching_inventory(query)
+        inserted = previous is None and upsert
+        if previous is None and not inserted:
+            return UpdateResult({"n": 0, "nModified": 0}, True)
+        record = (
+            copy.deepcopy(previous) if previous is not None else {"_id": uuid4().hex}
+        )
+        if inserted:
+            identity = (query["address"], query["port"])
+            record.update(update.get("$setOnInsert", {}))
+        record.update(update.get("$set", {}))
+        for field in update.get("$unset", {}):
+            record.pop(field, None)
         records[identity] = record
         return UpdateResult(
             {
                 "n": 1,
                 "nModified": int(previous is not None and previous != record),
-                **({"upserted": "test-only-id"} if previous is None else {}),
+                **({"upserted": record["_id"]} if inserted else {}),
             },
             True,
         )

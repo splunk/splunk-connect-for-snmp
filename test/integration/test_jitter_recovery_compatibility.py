@@ -1,6 +1,6 @@
 from datetime import timedelta
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from redbeat.schedulers import RedBeatSchedulerEntry
@@ -30,31 +30,60 @@ def manager(app, monkeypatch):
     return customtaskmanager.CustomPeriodicTaskManager()
 
 
-def record():
+def record(group=None):
     return SimpleNamespace(
         address="router-01",
         port=161,
         walk_interval=1800,
         profiles=["A"],
         smart_profiles=False,
-        asdict=lambda: {"address": "router-01", "port": 161},
+        asdict=lambda: {"address": "router-01", "port": 161, "group": group},
     )
 
 
-def inventory_mongo(retained, modified=0):
+def inventory_mongo(retained, modified=None):
     mongo = MagicMock()
-    mongo.sc4snmp.inventory.find_one.return_value = (
-        {"_id": "existing-record"} if retained else None
-    )
-    mongo.sc4snmp.inventory.update_one.return_value = SimpleNamespace(
-        matched_count=int(retained), modified_count=modified, upserted_id=None
-    )
+    collection = mongo.sc4snmp.inventory
+    document = dict(record().asdict(), _id="device-record") if retained else {}
+
+    def find_one(query, _projection):
+        if document and query.items() <= document.items():
+            return dict(document)
+        return None
+
+    def update_one(query, changes, upsert=False):
+        matched = find_one(query, None) is not None
+        inserted = not matched and upsert
+        changed = any(
+            document.get(name) != value
+            for name, value in changes.get("$set", {}).items()
+        ) or any(name in document for name in changes.get("$unset", {}))
+        if inserted:
+            document.update(_id="device-record")
+            document.update(changes.get("$setOnInsert", {}))
+        if matched or inserted:
+            document.update(changes.get("$set", {}))
+            for name in changes.get("$unset", {}):
+                document.pop(name, None)
+        return SimpleNamespace(
+            matched_count=int(matched),
+            modified_count=int(matched and changed) if modified is None else modified,
+            upserted_id=document["_id"] if inserted else None,
+        )
+
+    collection.find_one.side_effect = find_one
+    collection.update_one.side_effect = update_one
     return mongo
 
 
-def register_inventory(manager, mongo, expiry=False):
+def register_inventory(manager, mongo, expiry=False, group=None):
     processor = inventory_processor.InventoryRecordManager(mongo, manager)
-    processor.update(record(), {"profiles": "A", "walk_interval": "1800"}, {}, expiry)
+    processor.update(
+        record(group),
+        {"profiles": "A", "walk_interval": "1800", "group": group},
+        {},
+        expiry,
+    )
     return processor
 
 
@@ -62,6 +91,145 @@ def assert_legacy(app, entry):
     assert not app.redbeat_redis.hexists(entry.key, "jitter_fingerprint")
     assert entry.first_run_kwargs == {}
     assert "_schedule_context" not in entry.kwargs
+
+
+@pytest.mark.parametrize("reserve_before_resume", [False, True])
+def test_second_inventory_loader_preserves_initial_walk(
+    app, manager, reserve_before_resume
+):
+    mongo = inventory_mongo(False)
+    collection = mongo.sc4snmp.inventory
+    write = collection.update_one.side_effect
+    key = "redbeat:sc4snmp;router-01:161;walk"
+    offset, fingerprint = calculate_offset(
+        "router-01", 161, 1800, "walk", JitterSettings(True, 60)
+    )
+    first_due = NOW + timedelta(seconds=offset)
+    accepted = {}
+
+    def load_between_mongo_and_redis(query, changes, upsert=False):
+        status = write(query, changes, upsert)
+        if status.upserted_id is not None:
+            assert not app.redbeat_redis.exists(key)
+            register_inventory(manager, mongo)
+            entry = RedBeatSchedulerEntry.from_key(key, app=app)
+            assert (
+                entry.jitter_fingerprint == fingerprint
+            ), "Second loader created an unphased WALK"
+            assert entry.first_run_kwargs == {
+                "_schedule_context": "initial_registration"
+            }
+            assert entry.last_run_at + entry.schedule.run_every == first_due
+            assert not entry.is_due()[0]
+            if reserve_before_resume:
+                app.now = lambda: first_due
+                next(entry)
+            accepted.update(app.redbeat_redis.hgetall(key))
+        return status
+
+    collection.update_one.side_effect = load_between_mongo_and_redis
+    register_inventory(manager, mongo)
+    assert accepted
+    assert app.redbeat_redis.hgetall(key) == accepted
+    assert not app.redbeat_redis.sismember("run_immediately", key)
+    stored = RedBeatSchedulerEntry.from_key(key, app=app)
+    assert stored.total_run_count == int(reserve_before_resume)
+    expected_due = first_due + timedelta(seconds=1800 * reserve_before_resume)
+    assert stored.last_run_at + stored.schedule.run_every == expected_due
+    assert (
+        app.redbeat_redis.zscore(app.redbeat_conf.schedule_key, key)
+        == expected_due.timestamp()
+    )
+
+
+@pytest.mark.parametrize("retry_mode", ["enabled", "disabled", "expiry_rebuild"])
+def test_retry_finishes_pending_registration_then_recovery_stays_immediate(
+    app, manager, monkeypatch, retry_mode
+):
+    mongo = inventory_mongo(False)
+    with patch.object(manager, "manage_task", side_effect=ConnectionError):
+        with pytest.raises(ConnectionError):
+            register_inventory(manager, mongo)
+
+    if retry_mode == "disabled":
+        monkeypatch.setattr(
+            polling_jitter, "JITTER_SETTINGS", JitterSettings(False, 60)
+        )
+    register_inventory(manager, mongo, expiry=retry_mode == "expiry_rebuild")
+    first_walk = RedBeatSchedulerEntry.from_key(
+        "redbeat:sc4snmp;router-01:161;walk", app=app
+    )
+    if retry_mode == "enabled":
+        assert first_walk.jitter_fingerprint
+        assert first_walk.first_run_kwargs == {
+            "_schedule_context": "initial_registration"
+        }
+        assert not first_walk.is_due()[0]
+    else:
+        assert_legacy(app, first_walk)
+        assert first_walk.is_due()[0]
+    first_walk.delete()
+
+    monkeypatch.setattr(polling_jitter, "JITTER_SETTINGS", JitterSettings(True, 60))
+    register_inventory(manager, mongo)
+    recovered = saved(first_walk)
+    assert_legacy(app, recovered)
+    assert recovered.is_due()[0]
+
+
+@pytest.mark.parametrize("reserved", [False, True])
+def test_changed_inventory_recovers_after_first_walk_marker_clear_fails(
+    app, manager, reserved
+):
+    mongo = inventory_mongo(False)
+    collection = mongo.sc4snmp.inventory
+    write = collection.update_one.side_effect
+
+    def fail_marker_clear(query, changes, upsert=False):
+        if "$unset" in changes:
+            collection.update_one.side_effect = write
+            raise ConnectionError("simulated marker cleanup failure")
+        return write(query, changes, upsert)
+
+    collection.update_one.side_effect = fail_marker_clear
+    with pytest.raises(ConnectionError):
+        register_inventory(manager, mongo)
+
+    key = "redbeat:sc4snmp;router-01:161;walk"
+    entry = RedBeatSchedulerEntry.from_key(key, app=app)
+    offset, _ = calculate_offset(
+        "router-01", 161, 1800, "walk", JitterSettings(True, 60)
+    )
+    first_due = NOW + timedelta(seconds=offset)
+    assert collection.find_one(
+        {"address": "router-01", "port": 161, "_first_walk_pending": True}, None
+    )
+    if reserved:
+        app.now = lambda: first_due
+        next(entry)
+        changed_at = first_due + timedelta(seconds=1)
+    else:
+        changed_at = NOW + timedelta(seconds=1)
+
+    app.now = lambda: changed_at
+    register_inventory(manager, mongo, group="GroupB")
+
+    updated = RedBeatSchedulerEntry.from_key(key, app=app)
+    expected_due = changed_at + timedelta(seconds=offset) if reserved else first_due
+    assert updated.kwargs["group"] == "GroupB"
+    assert updated.total_run_count == int(reserved)
+    assert updated.first_run_kwargs == (
+        {} if reserved else {"_schedule_context": "initial_registration"}
+    )
+    assert app.redbeat_redis.zscore(app.redbeat_conf.schedule_key, key) == (
+        expected_due.timestamp()
+    )
+    assert (
+        collection.find_one(
+            {"address": "router-01", "port": 161, "_first_walk_pending": True}, None
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize("modified", [0, 1])
