@@ -1,12 +1,9 @@
 import json
 import logging
-import shutil
 from pathlib import Path
 
 from integration_tests.utils.splunk_test_utils import (
     BASE_DIR,
-    MIB_INDEX_REFRESH_MIB,
-    MIB_INDEX_REFRESH_ROW,
     _fetch_mib_refresh_index,
     _run_integration_command,
     _sc4snmp_compose_command,
@@ -18,7 +15,6 @@ from integration_tests.utils.splunk_test_utils import (
 logger = logging.getLogger(__name__)
 
 MIBSERVER_RESOURCE = "deployment/snmp-mibserver"
-MIBSERVER_FIXTURES_DIR = BASE_DIR / "fixtures" / "mibserver" / "mibs"
 LOCAL_MIB_INDEX_ROWS = {
     "SC4SNMP-TEST-MIB,1.3.6.1.4.1.99999",
     "SC4SNMP-TEST-MIB,1.3.6.1.4.1.99999.100",
@@ -62,7 +58,7 @@ def configured_local_mib_directory(deployment):
     if deployment == "microk8s":
         local_mibs = _microk8s_local_mib_directory()
     elif deployment == "docker-compose":
-        local_mibs = BASE_DIR / "local_mibs" / "part9"
+        local_mibs = BASE_DIR / "local_mibs" / "mibserver"
     else:
         raise ValueError(f"Unsupported SC4SNMP deployment: {deployment}")
     if not local_mibs.is_dir():
@@ -83,7 +79,7 @@ def prepare_local_mib_environment(deployment):
 
 
 def _microk8s_local_mib_directory():
-    local_mibs = BASE_DIR / "local_mibs" / "part9"
+    local_mibs = BASE_DIR / "local_mibs" / "mibserver"
     if not local_mibs.is_dir():
         raise RuntimeError("Run the dedicated mibserver integration setup first")
 
@@ -187,27 +183,3 @@ def restart_mibserver(deployment):
         kubernetes_resource=MIBSERVER_RESOURCE,
         reconfigure=False,
     )
-
-
-def wait_for_refresh_mib_index_row(deployment, expected_present):
-    def row_state_matches(index_content):
-        index_rows = {line.strip() for line in index_content.splitlines()}
-        return bool(index_rows) and (
-            (MIB_INDEX_REFRESH_ROW in index_rows) == expected_present
-        )
-
-    expectation = "appear in" if expected_present else "be absent from"
-    return _wait_for_mib_refresh_result(
-        lambda: _fetch_mib_refresh_index(deployment),
-        row_state_matches,
-        f"{MIB_INDEX_REFRESH_ROW!r} to {expectation} the live MIB index",
-    )
-
-
-def install_refresh_test_mib(deployment, local_mibs_dir):
-    vendor_dir = Path(local_mibs_dir) / MIB_INDEX_REFRESH_MIB.parent.name
-    vendor_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(MIB_INDEX_REFRESH_MIB, vendor_dir / MIB_INDEX_REFRESH_MIB.name)
-    vendor_dir.chmod(0o755)
-    restart_mibserver(deployment)
-    wait_for_refresh_mib_index_row(deployment, expected_present=True)

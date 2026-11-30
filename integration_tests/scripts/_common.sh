@@ -34,7 +34,7 @@ SPLUNK_API="https://${SPLUNK_HOST}:${SPLUNK_PORT}"
 CLEAN_INDEXES=false
 CLEAN=false
 TEST_FILTER="tests/"
-TEST_MARKER="not part9"
+TEST_MARKER="not mibserver"
 INTEGRATION_TEST_PART="${INTEGRATION_TEST_PART:-}"
 SPLUNK_HOST_PROVIDED=false
 
@@ -62,23 +62,26 @@ parse_common_args() {
         ;;
       --test)
         if [[ -z "${2:-}" ]]; then
-          error "--test requires argument: traps | poller | discovery | part9 | all"
+          error "--test requires argument: traps | poller | discovery | mibserver | all"
           exit 1
         fi
         INTEGRATION_TEST_PART=""
-        TEST_MARKER="not part9"
+        TEST_MARKER="not mibserver"
         case "$2" in
           traps)  TEST_FILTER="tests/test_trap_integration.py" ;;
           poller) TEST_FILTER="tests/test_poller_integration.py" ;;
-          discovery) TEST_FILTER="tests/test_autodiscovery_integration.py" ;;
-          part9)
+          discovery)
+            TEST_FILTER="tests/test_autodiscovery_integration.py"
+            TEST_MARKER="discovery"
+            ;;
+          mibserver)
             INTEGRATION_TEST_PART="9"
             TEST_FILTER="tests/"
-            TEST_MARKER="part9"
+            TEST_MARKER="mibserver"
             ;;
           all)    TEST_FILTER="tests/" ;;
           *)
-            error "Invalid test type: $2 (allowed: traps | poller | discovery | part9 | all)"
+            error "Invalid test type: $2 (allowed: traps | poller | discovery | mibserver | all)"
             exit 1
             ;;
         esac
@@ -103,17 +106,12 @@ prepare_integration_test_config() {
   [[ "$INTEGRATION_TEST_PART" == "9" ]] || return 0
 
   local config_dir="${INT_TEST_DIR}/configs/mibserver"
-  local fixture_dir="${INT_TEST_DIR}/fixtures/mibserver"
+  local mib_dir="${INT_TEST_DIR}/mibs"
   local runtime_dir vendor
-  LOCAL_MIBS_DIR="${INT_TEST_DIR}/local_mibs/part9"
-  SNMPSIM_DATA_DIR="${fixture_dir}/snmpsim"
-  if [[ -e "${LOCAL_MIBS_DIR}/HVRVENDOR" ]]; then
-    error "The part9 tests require a fresh local MIB directory without HVRVENDOR"
-    return 1
-  fi
+  LOCAL_MIBS_DIR="${INT_TEST_DIR}/local_mibs/mibserver"
   mkdir -p "$LOCAL_MIBS_DIR" || return 1
-  for vendor in TESTVENDOR INVALIDVENDOR LEGACYVENDOR; do
-    cp -a "${fixture_dir}/mibs/${vendor}" "$LOCAL_MIBS_DIR/" || return 1
+  for vendor in MIBSERVERVENDOR INVALIDVENDOR LEGACYVENDOR; do
+    cp -a "${mib_dir}/${vendor}" "$LOCAL_MIBS_DIR/" || return 1
   done
 
   runtime_dir="$(mktemp -d "${TMPDIR:-/tmp}/sc4snmp-mibserver-config.XXXXXX")" || return 1
@@ -134,7 +132,7 @@ prepare_integration_test_config() {
     --set-file "poller.inventory=${INVENTORY_FILE}"
   )
   AUTODISCOVERY_ENABLED=false
-  TEST_MARKER="part9"
+  TEST_MARKER="mibserver"
 }
 
 prepare_microk8s_values_file() {

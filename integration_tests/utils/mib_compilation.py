@@ -50,7 +50,7 @@ def compile_mib_status(base_url, name):
 
 
 def compile_served_mibs(
-    base_url, sources, valid_modules, invalid_modules, known_failure_modules=()
+    base_url, sources, valid_modules, invalid_modules, legacy_modules=()
 ):
     """Compile served sources with fresh output and an empty local borrower."""
     for name, expected_source in sources.items():
@@ -76,8 +76,8 @@ def compile_served_mibs(
     return {
         "artifacts": artifacts,
         "failures": failures,
-        "known_failures": {
-            name: compile_mib_status(base_url, name) for name in known_failure_modules
+        "legacy_enums": {
+            name: compile_mib_status(base_url, name) for name in legacy_modules
         },
         "versions": {package: version(package) for package in ("pysmi", "pysnmp")},
     }

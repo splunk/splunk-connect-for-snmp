@@ -17,8 +17,3 @@ local_mib_discovered:
   frequency: 11
   varBinds:
     - ['SNMPv2-SMI', 'enterprises']
-mib_index_refresh_profile:
-  frequency: 13
-  varBinds:
-    - ['SNMPv2-MIB', 'sysDescr', 0]
-    - ['SNMPv2-SMI', 'enterprises', 42705]

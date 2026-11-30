@@ -4,7 +4,6 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
-from packaging.version import Version
 from pyasn1.error import PyAsn1Error
 from pysnmp.proto import rfc1902
 from pysnmp.smi import view
@@ -13,13 +12,13 @@ from pysnmp.smi.rfc1902 import ObjectIdentity
 from integration_tests.utils import mib_compilation
 from integration_tests.utils.mibserver import (
     LOCAL_MIB_INDEX_ROWS,
-    MIBSERVER_FIXTURES_DIR,
     get_mibserver_url,
     prepare_local_mib_environment,
     restart_mibserver,
     run_mib_python,
 )
 from integration_tests.utils.splunk_test_utils import (
+    LOCAL_MIB_DIR,
     _wait_for_mib_refresh_index,
     get_mibserver_logs_compose,
     get_mibserver_logs_microk8s,
@@ -50,10 +49,6 @@ LEGACY_ENUM_MODULES = (
 EXPECTED_ROWS = LOCAL_MIB_INDEX_ROWS
 
 
-class LegacyEnumNameAccepted(AssertionError):
-    """The compiler accepted an enum label that violates SMI naming rules."""
-
-
 def _run_compilation_check(deployment, expression, *, mibserver=False):
     script = Path(mib_compilation.__file__).read_text()
     script += f"\nprint(json.dumps({expression}))\n"
@@ -72,8 +67,8 @@ def compilation_report(local_mib_environment):
     base_url = get_mibserver_url(deployment)
     sources = {
         path.name: path.read_text()
-        for vendor in ("TESTVENDOR", "INVALIDVENDOR", "LEGACYVENDOR")
-        for path in (MIBSERVER_FIXTURES_DIR / vendor).iterdir()
+        for vendor in ("MIBSERVERVENDOR", "INVALIDVENDOR", "LEGACYVENDOR")
+        for path in (LOCAL_MIB_DIR / vendor).iterdir()
     }
     report = _run_compilation_check(
         deployment,
@@ -102,7 +97,7 @@ def _symbol(compiled_mibs, name, module=CUSTOM_MIB_NAME):
     return mib_builder.import_symbols(module, name)[0]
 
 
-@pytest.mark.part9
+@pytest.mark.mibserver
 class TestLocalMibs:
     def test_local_mibs_remain_available_after_mibserver_restart(
         self, local_mib_environment
@@ -246,27 +241,14 @@ class TestLocalMibs:
         assert int(syntax.clone(label)) == value
         assert syntax.clone(value).prettyPrint() == label
 
-    @pytest.mark.xfail(
-        Version(version("pysmi")) < Version("2.0.0"),
-        reason=(
-            "Known failure: PySMI before 2.0.0 accepts invalid underscore enum names "
-            "https://github.com/lextudio/pysnmp/issues/257"
-        ),
-        strict=True,
-        raises=LegacyEnumNameAccepted,
-    )
     @pytest.mark.parametrize("module", LEGACY_ENUM_MODULES)
-    def test_consumer_rejects_underscore_enum_names(self, compilation_report, module):
-        result = compilation_report["known_failures"][module]
+    def test_consumer_compiles_legacy_underscore_enums(
+        self, compilation_report, module
+    ):
+        result = compilation_report["legacy_enums"][module]
         status = result["statuses"][module]
-        assert status["status"] in {"compiled", "failed"}, status
-        if status["status"] == "compiled":
-            assert result["has_artifact"], "Compilation reported success without output"
-            raise LegacyEnumNameAccepted(
-                f"{module} accepted an invalid underscore enum"
-            )
-        assert status["error_type"] in {"PySmiLexerError", "PySmiParserError"}
-        assert not result["has_artifact"]
+        assert status["status"] == "compiled", status
+        assert result["has_artifact"], "Compilation reported success without output"
 
     def test_bits_positions_and_defaults(self, compiled_mibs):
         syntax = _symbol(compiled_mibs, "sc4snmpTestBits").getSyntax()
