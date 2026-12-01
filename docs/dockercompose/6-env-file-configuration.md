@@ -112,6 +112,15 @@ These settings control Docker's local retention when bounded `json-file` logging
 
 ## Advanced configuration
 
+### Polling jitter
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `POLLING_JITTER_ENABLED` | `false` | Set to `true` to spread scheduled WALK and POLL work over time. |
+| `POLLING_JITTER_WINDOW_SECONDS` | `60` | Maximum scheduling offset in whole seconds when jitter is enabled, from 1 through 86,400. |
+
+See [Polling jitter](../configuration/poller-configuration.md#polling-jitter).
+
 ### Workers
 
 #### General

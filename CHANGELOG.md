@@ -7,6 +7,9 @@
   proxy](docs/microk8s/gui/enable-gui.md#running-the-gui-behind-a-reverse-proxy).
 - `UI.backEnd.trustedProxyCIDRs`: the backend trusts `X-Forwarded-For` only from callers inside these ranges (the frontend pods), so login rate limiting stays per client for any backend Service type and cannot be spoofed by callers outside them.
 - Optional `UI.backEnd.networkPolicy.enabled` creates a NetworkPolicy that allows ingress to the UI backend only from the UI frontend pods (requires a network plugin that enforces NetworkPolicy and `UI.backEnd.serviceType: ClusterIP`).
+- **Polling jitter** spreads scheduled WALKs and POLLs over time to reduce bursts of SNMP traffic while preserving their configured intervals.
+  - Disabled by default. Enable it with `scheduler.pollingJitter` in Helm or `POLLING_JITTER_ENABLED` in Docker Compose. The default offset window is 60 seconds and can be configured in either deployment.
+  - Spreads the initial WALKs and POLLs for newly registered devices and preserves the first WALK timing across inventory refreshes.
 
 ### Changed
 - Inventory job now takes its log level from `poller.logLevel` instead of `scheduler.logLevel`, defaulting to `INFO`.
