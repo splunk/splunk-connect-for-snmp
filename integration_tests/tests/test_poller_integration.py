@@ -111,6 +111,16 @@ def hvr_poller_mib_environment(request):
             update_inventory_compose([inventory_record])
             inventory_configured = True
             upgrade_docker_compose()
+            # Confirm periodic polling before replacing the initial worker.
+            service = request.getfixturevalue("setup_splunk")
+            for _ in range(2):
+                _wait_for_poller_field(
+                    service,
+                    target,
+                    HVR_POLLER_CONTROL_FIELD,
+                    HVR_POLLER_CONTROL_VALUE,
+                    int(time.time()) + 1,
+                )
 
         with mib_index_refresh_test_environment(
             deployment,
