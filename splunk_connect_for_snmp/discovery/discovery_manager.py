@@ -4,6 +4,8 @@ import fnmatch
 import ipaddress
 import os
 import re
+from collections.abc import Iterable
+from dataclasses import dataclass
 
 from celery import Task
 from celery.utils.log import get_task_logger
@@ -16,6 +18,7 @@ from pysnmp.hlapi.v3arch.asyncio import (
     SnmpEngine,
     get_cmd,
 )
+from pysnmp.proto import errind
 from redbeat.schedulers import get_redis
 
 from splunk_connect_for_snmp.common.common import get_mongo_client
@@ -33,6 +36,28 @@ DISCOVERY_LOCK_PATH = os.path.join(DISCOVERY_FOLDER_PATH, "discovery_devices.loc
 SUBNET_DISCOVERY_CONCURRENCY = int(os.getenv("SUBNET_DISCOVERY_CONCURRENCY", 10))
 DEFAULT_GROUP_NAME = "default_group"
 MONGO_DB = os.getenv("MONGO_DB", "sc4snmp")
+DEFAULT_TASK_TIMEOUT = 2400
+SCAN_TIME_FRACTION = 0.9
+
+# PySNMP also returns SNMPv3 REPORT PDUs as typed error indications.
+# These are completed probes that found no matching device for this entry.
+NO_MATCH_INDICATIONS = (
+    errind.RequestTimedOut,
+    errind.UnsupportedSecurityLevel,
+    errind.NotInTimeWindow,
+    errind.UnknownUserName,
+    errind.UnknownEngineID,
+    errind.WrongDigest,
+    errind.DecryptionError,
+    errind.ReportPduReceived,
+)
+
+
+@dataclass(frozen=True)
+class ScanOutcome:
+    devices: list[dict]
+    failed_probes: int = 0
+    deadline_reached: bool = False
 
 
 class Discovery(Task):
@@ -43,17 +68,6 @@ class Discovery(Task):
             snmp_engine.close_dispatcher()
         except Exception as e:
             logger.debug(f"Error while closing discovery SNMP engine: {e}")
-
-    def get_host_list(self, subnet):
-        """Get host list"""
-        try:
-            network = ipaddress.ip_network(subnet, strict=False)
-            return [str(ip) for ip in network.hosts()]
-        except Exception as e:
-            err_msg = (
-                f"Error occurred while finding active hosts for subnet {subnet}: {e}"
-            )
-            raise DiscoveryError(err_msg)
 
     def find_device_group(self, varbinds, device_rules) -> str:
         """
@@ -124,7 +138,13 @@ class Discovery(Task):
         )
 
         if error_indication:
-            logger.debug(f"SNMP error for {ip}: {error_indication}")
+            if not isinstance(error_indication, NO_MATCH_INDICATIONS):
+                raise error_indication
+            logger.debug(
+                "No matching SNMP response from %s (%s)",
+                ip,
+                type(error_indication).__name__,
+            )
             return None
 
         if error_status != 0:
@@ -146,101 +166,65 @@ class Discovery(Task):
             "community": discovery_record.community,
         }
 
-    async def _scan(
-        self,
-        ip: str,
-        discovery_record: DiscoveryRecord,
-        snmp_engine: SnmpEngine,
-        semaphore: asyncio.Semaphore,
-    ) -> dict | None:
-        """
-        Perform an SNMP check for a single IP address with concurrency control.
-
-        :param ip: IP address to check the snmp device.
-        :param discovery_record: Discovery configuration record.
-        :param snmp_engine: SNMP engine to reuse for this Celery task.
-        :param semaphore: Semaphore used to limit concurrent SNMP checks.
-        """
-        async with semaphore:
-            try:
-                result = await self.check_snmp_device(
-                    ip,
-                    copy.deepcopy(discovery_record),
-                    snmp_engine,
-                )
-                if result:
-                    logger.debug(
-                        f"SNMP device found: {result}. From discovery: {discovery_record.discovery_name}"
-                    )
-                return result
-            except Exception as e:
-                logger.error(f"SNMP check failed for {ip}: {e}")
-                return None
-
     def discover_snmp_devices(
         self,
-        ip_list: list[str],
+        hosts: Iterable[str],
         discovery_record: DiscoveryRecord,
-    ) -> list[dict[str, str]]:
-        """
-        Synchronous wrapper for the async discovery scan.
-        This calls asyncio.run() ONCE per task, creating a single event loop
-        that handles all SNMP queries concurrently.
-
-        :param ip_list: List of IP addresses to scan
-        :param discovery_record: Discovery configuration record
-
-        :return list: A list of dictionaries containing discovered device information
-        """
-        return asyncio.run(self._discover_snmp_devices(ip_list, discovery_record))
+    ) -> ScanOutcome:
+        """Scan a lazy stream of hosts with one engine and a deadline."""
+        return asyncio.run(self._discover_snmp_devices(hosts, discovery_record))
 
     async def _discover_snmp_devices(
         self,
-        ip_list: list[str],
+        hosts: Iterable[str],
         discovery_record: DiscoveryRecord,
-    ) -> list[dict[str, str]]:
-        """
-        Create one SNMP engine for this discovery run and close it before
-        asyncio.run() tears down the event loop used by PySNMP transports.
-
-        :param ip_list: List of IP addresses to scan
-        :param discovery_record: Discovery configuration record
-
-        :return list: A list of dictionaries containing discovered device information
-        """
+    ) -> ScanOutcome:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + SCAN_TIME_FRACTION * (
+            self.app.conf.task_time_limit or DEFAULT_TASK_TIMEOUT
+        )
         snmp_engine = SnmpEngine()
-        try:
-            devices_detail = []
-            semaphore = asyncio.Semaphore(SUBNET_DISCOVERY_CONCURRENCY)
+        addresses = iter(enumerate(hosts))
+        sightings = {}
+        failed_probes = 0
+        deadline_reached = False
 
-            results = await asyncio.gather(
-                *[
-                    self._scan(
-                        ip,
-                        discovery_record,
-                        snmp_engine,
-                        semaphore,
+        async def scan_hosts():
+            nonlocal failed_probes, deadline_reached
+            # Coroutines share this iterator on the same event loop. Each pulls a
+            # new address only when it is ready, keeping in-flight work bounded.
+            for position, ip in addresses:
+                if loop.time() >= deadline:
+                    deadline_reached = True
+                    return
+                try:
+                    device = await self.check_snmp_device(
+                        ip, copy.deepcopy(discovery_record), snmp_engine
                     )
-                    for ip in ip_list
-                ],
-                return_exceptions=True,
-            )
-
-            for idx, result in enumerate(results):
-                if isinstance(result, BaseException):
-                    logger.error(
-                        f"Snmp check for device {ip_list[idx]} generated an exception : {result}"
-                    )
-                    continue
-                elif result:
+                except Exception as error:
+                    failed_probes += 1
                     logger.debug(
-                        f"SNMP device found for {ip_list[idx]}: {result}. Device is from discovery: {discovery_record.discovery_name}"
+                        "SNMP probe failed for %s (%s)", ip, type(error).__name__
                     )
-                    devices_detail.append(result)
+                else:
+                    if device is not None:
+                        sightings[position] = device
 
-            return devices_detail
+        try:
+            try:
+                async with asyncio.timeout_at(deadline):
+                    concurrency = max(1, SUBNET_DISCOVERY_CONCURRENCY)
+                    await asyncio.gather(*(scan_hosts() for _ in range(concurrency)))
+            except TimeoutError:
+                deadline_reached = True
         finally:
             self.close_snmp_engine(snmp_engine)
+
+        return ScanOutcome(
+            [sightings[position] for position in sorted(sightings)],
+            failed_probes,
+            deadline_reached,
+        )
 
     def add_devices_detail_to_csv(
         self, snmp_devices_detail, delete_flag, discovery_name
@@ -256,14 +240,21 @@ class Discovery(Task):
     def save_results(self, snmp_devices_detail, discovery_record: DiscoveryRecord):
         name = (discovery_record.discovery_name or "").strip()
         replace = discovery_record.delete_already_discovered is True
-        # A worker on another node may finish the same entry concurrently. Hold the
-        # shared lock through both writes, with a lease covering the worker time limit.
-        with get_redis(self.app).lock(
+        redis = get_redis(self.app)
+        lock_timeout = self.app.conf.task_time_limit or DEFAULT_TASK_TIMEOUT
+        # Serialize the two writes for this entry. Different entries also share
+        # the CSV, so hold a separate lock across its read and replacement.
+        with redis.lock(
             f"sc4snmp:discovery-results:{MONGO_DB}:{name}",
-            timeout=self.app.conf.task_time_limit or 2400,
+            timeout=lock_timeout,
             blocking_timeout=30,
         ):
-            self.add_devices_detail_to_csv(snmp_devices_detail, replace, name)
+            with redis.lock(
+                f"sc4snmp:discovery-csv:{MONGO_DB}",
+                timeout=lock_timeout,
+                blocking_timeout=30,
+            ):
+                self.add_devices_detail_to_csv(snmp_devices_detail, replace, name)
             try:
                 collection = get_mongo_client()[MONGO_DB].discovered_devices
                 store_discovered_devices(collection, snmp_devices_detail, name, replace)
@@ -276,25 +267,42 @@ class Discovery(Task):
 
     def do_work(self, discovery_record: DiscoveryRecord) -> list:
         try:
+            network_address = discovery_record.network_address
+            if network_address is None:
+                raise DiscoveryError("A network address is required for discovery.")
             logger.info(
                 f"Starting SNMP discovery for '{discovery_record.discovery_name}' "
-                f"on subnet {discovery_record.network_address} with "
+                f"on subnet {network_address} with "
                 f"SUBNET_DISCOVERY_CONCURRENCY: {SUBNET_DISCOVERY_CONCURRENCY}"
             )
-            host_list = self.get_host_list(discovery_record.network_address)
-            logger.info(f"Number of Active hosts: {len(host_list)}")
-
-            snmp_devices_detail = self.discover_snmp_devices(
-                host_list, discovery_record
+            network = ipaddress.ip_network(network_address, strict=False)
+            outcome = self.discover_snmp_devices(
+                map(str, network.hosts()), discovery_record
             )
+            if outcome.failed_probes or outcome.deadline_reached:
+                reasons = []
+                if outcome.failed_probes:
+                    reasons.append(f"{outcome.failed_probes} probe failures")
+                if outcome.deadline_reached:
+                    reasons.append("scan deadline reached")
+                message = (
+                    f"Discovery scan for '{discovery_record.discovery_name}' "
+                    f"was incomplete ({', '.join(reasons)})."
+                )
+                if discovery_record.delete_already_discovered or not outcome.devices:
+                    raise DiscoveryError(message + " Previous results were retained.")
+                logger.warning("%s Saving confirmed sightings.", message)
 
-            self.save_results(snmp_devices_detail, discovery_record)
+            self.save_results(outcome.devices, discovery_record)
             logger.info(
-                f"SNMP discovery completed for '{discovery_record.discovery_name}'. "
-                f"Discovered {len(snmp_devices_detail)} devices"
+                "Saved %d discovered devices for '%s'.",
+                len(outcome.devices),
+                discovery_record.discovery_name,
             )
-            return snmp_devices_detail
-        except Exception as e:
+            return outcome.devices
+        except DiscoveryError:
+            raise
+        except Exception as error:
             raise DiscoveryError(
-                f"Error occurred while finding SNMP enabled device: {e}"
-            )
+                f"Error occurred while finding SNMP enabled device: {error}"
+            ) from error

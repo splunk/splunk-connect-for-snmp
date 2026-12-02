@@ -33,9 +33,9 @@ Multiple discovery jobs can be configured to run independently for different sub
 
 In SC4SNMP UI, open **Discovery** and select **Discovered devices**. Filter the results by discovery entry. **Last seen** records the latest scan that found the same combination of device and scan details.
 
-MongoDB results accumulate as discovery scans complete after the worker is upgraded. Earlier results from your existing CSV remain available in that file. Saved device results remain available after their discovery entry is deleted. The [retention setting](./configuration/discovery-configuration.md#define-delete_already_discovered) controls whether a new scan replaces or adds to its entry's results.
+MongoDB stores confirmed sightings from scans run after the worker is upgraded. Earlier results from your existing CSV remain available in that file. Saved device results remain available after their discovery entry is deleted. The [retention setting](./configuration/discovery-configuration.md#define-delete_already_discovered) controls whether a new scan replaces or adds to its entry's results.
 
-Each run also writes `discovery_devices.csv` to the path defined by `discoveryPath`. The CSV lists the discovery name, subnet, IP address, port, SNMP version, group, Secret name, and community. Workers on the same host share the path and its CSV. MongoDB provides a single view of results from all workers.
+Discovery also writes `discovery_devices.csv`. The CSV lists the discovery name, subnet, IP address, port, SNMP version, group, Secret name, and community. On Kubernetes, `discoveryPath` keeps a separate backup on each worker node. Set [`discovery.existingClaim`](./configuration/discovery-configuration.md#define-discovery-path) to share one backup across nodes. MongoDB provides a single view of results from all workers.
 
 Example:
 

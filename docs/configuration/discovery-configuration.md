@@ -217,12 +217,16 @@ SUBNET_DISCOVERY_CONCURRENCY=10
 
 ## Define discovery path
 
-Specifies the absolute path where `discovery_devices.csv` will be created. If the file is not already present, a new one will be created.
+Specifies the absolute path where the worker creates `discovery_devices.csv`. With `discoveryPath`, each Kubernetes worker node has its own backup. Replacement scans update the copy on the node that runs the scan.
+
+To share one CSV backup across Kubernetes nodes, set `discovery.existingClaim` to the name of an existing ReadWriteMany PVC in the release namespace. The claim takes precedence over `discoveryPath`, and the worker continues to write `/app/discovery/discovery_devices.csv`. The claim's filesystem must allow the worker to write and atomically replace the file. Copy the existing CSV into the root of the claim before upgrading if you want to keep results that were recorded only in that file.
 
 /// tab | microk8s
 ```yaml
 discovery:
   discoveryPath: "/home/user/sc4snmp"
+  # Set to a shared PVC name to use the claim instead of discoveryPath.
+  existingClaim: ""
 ```
 ///
 
@@ -279,8 +283,8 @@ Each task supports the following fields:
 
 The `delete_already_discovered` flag controls retention for each discovery entry in MongoDB and the CSV backup.
 
-- `true` replaces the entry's earlier results with the results of the completed scan. A scan that finds zero devices clears that entry's results.
-- `false` keeps the entry's earlier results and adds distinct rows from the new scan. For example, a device that matches a different group appears in both rows. An identical row refreshes **Last seen** in MongoDB.
+- `true` replaces the entry's earlier results after a complete scan, even when every probe reports no match. A scan interrupted by a worker-side error or the scan deadline preserves the earlier results.
+- `false` keeps the entry's earlier results and adds distinct confirmed sightings, including sightings from an incomplete scan. For example, a device that matches a different group appears in both rows. An identical row refreshes **Last seen** in MongoDB.
 
 ### Define device_rules
 
@@ -300,6 +304,8 @@ device_rules:
 ```
 
 ## Configure subnet discovery limits, timeouts, and retries
+
+The discovery worker stops probing at 90% of its task timeout, leaving the remaining time to save results. A scan with slow or unresponsive devices can take approximately `ceil(candidate hosts / subnet discovery concurrency) × UDP timeout × (UDP retries + 1)` seconds before processing overhead. Split large subnets into smaller entries or adjust worker settings if the estimate exceeds the probe time budget.
 
 /// tab | microk8s
 ```yaml
@@ -326,7 +332,7 @@ UDP_CONNECTION_RETRIES=5
 | Field | microk8s | docker compose | Description | Default |
 |-------|----------|----------------|-------------|---------|
 | Subnet discovery concurrency | `discovery.subnetDiscoveryConcurrency` | `SUBNET_DISCOVERY_CONCURRENCY` | Number of subnet IPs checked concurrently inside one discovery task. This controls per-task subnet discovery, not Celery worker task concurrency. | `10` |
-| Task timeout | `worker.discovery.taskTimeout` | `WORKER_DISCOVERY_TASK_TIMEOUT` | Maximum execution time in seconds for a single discovery task. Increase for large subnets. Make sure it is large enough to accommodate the `nmap` scan and the SNMP checks across all IPs. | `2400` |
+| Task timeout | `worker.discovery.taskTimeout` | `WORKER_DISCOVERY_TASK_TIMEOUT` | Maximum execution time in seconds for a discovery task. The probe deadline is 90% of this value. | `2400` |
 | UDP timeout | `worker.udpConnectionTimeout` | `UDP_CONNECTION_TIMEOUT` | Timeout in seconds for each SNMP request. Increase for high-latency networks. | `3` |
 | UDP retries | `worker.udpConnectionRetries` | `UDP_CONNECTION_RETRIES` | Number of times a request is retried if there is no response. | `5` |
 

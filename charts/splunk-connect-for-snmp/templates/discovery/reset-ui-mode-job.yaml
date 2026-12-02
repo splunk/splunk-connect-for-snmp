@@ -1,0 +1,52 @@
+{{- if and (not .Values.UI.enable) (not .Values.discovery.enabled) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-%s-discovery-reset" (.Release.Name | trunc 35 | trimSuffix "-") (.Release.Name | sha256sum | trunc 8) }}
+  namespace: {{ .Release.Namespace | quote }}
+  annotations:
+    "helm.sh/hook": post-upgrade,post-rollback
+    "helm.sh/hook-weight": "20"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  activeDeadlineSeconds: 240
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "splunk-connect-for-snmp.discovery.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: discovery-reset
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              . /app/construct-connection-strings.sh
+              exec /app/.venv/bin/python -m splunk_connect_for_snmp.discovery.loader --reset-ui-state
+          env:
+            {{- include "splunk-connect-for-snmp.redis-env" . | nindent 12 }}
+            {{- include "splunk-connect-for-snmp.mongodb-env" . | nindent 12 }}
+            - name: LOG_LEVEL
+              value: {{ .Values.discovery.logLevel | default "INFO" }}
+{{- end -}}
