@@ -214,15 +214,44 @@ sudo docker port sc4snmp-traps
 
 ## Device reachability
 
-Run these from the SC4SNMP host to test the same network path. They require the net-snmp tools (`snmpget`, `snmpwalk`, `snmptrap`). Type credentials directly in the shell; do not paste them back.
+Run these from the SC4SNMP host to test the same network path. They require the net-snmp tools (`snmpget`, `snmpwalk`, `snmptrap`). Do not put the community or SNMPv3 keys on the command line: they would be stored in shell history and visible in process listings. Keep them in a private Net-SNMP configuration file instead, and do not paste them back.
+
+Create the file with an editor, not with `echo` or a here-document, so the secrets are not recorded in shell history:
 
 ```bash
-snmpget -v2c -c '<community>' <device-ip>:<port> 1.3.6.1.2.1.1.3.0
-snmpget -v3 -l authPriv -u '<user>' -a <authProtocol> -A '<authKey>' -x <privProtocol> -X '<privKey>' <device-ip>:<port> 1.3.6.1.2.1.1.3.0
-snmpwalk -v2c -c '<community>' <device-ip>:<port> 1.3.6.1.2.1.1   # SNMPv2-MIB system group
-# test trap into SC4SNMP; the community must be listed in traps.communities
-snmptrap -v2c -c '<community>' <trap-ip>:<trap-port> 123 1.3.6.1.2.1.1.4 1.3.6.1.2.1.1.4 s test
+umask 077
+mkdir -p ~/.sc4snmp-snmp
+${EDITOR:-vi} ~/.sc4snmp-snmp/snmp.conf
 ```
+
+Enter one of these blocks in the editor for the device under test:
+
+```text
+# SNMPv2c
+defVersion 2c
+defCommunity <community>
+
+# SNMPv3
+defVersion 3
+defSecurityLevel authPriv
+defSecurityName <user>
+defAuthType <authProtocol>
+defAuthPassphrase <authKey>
+defPrivType <privProtocol>
+defPrivPassphrase <privKey>
+```
+
+Then run the checks. `SNMPCONFPATH` makes the tools read only this directory:
+
+```bash
+export SNMPCONFPATH=$HOME/.sc4snmp-snmp
+snmpget <device-ip>:<port> 1.3.6.1.2.1.1.3.0
+snmpwalk <device-ip>:<port> 1.3.6.1.2.1.1   # SNMPv2-MIB system group
+# test trap into SC4SNMP; set defVersion 2c and a community listed in traps.communities in the file first
+snmptrap <trap-ip>:<trap-port> 123 1.3.6.1.2.1.1.4 1.3.6.1.2.1.1.4 s test
+```
+
+When finished, remove the file and the variable: `rm -rf ~/.sc4snmp-snmp; unset SNMPCONFPATH`.
 
 **Expected:** `snmpget` returns `sysUpTime`, and the test trap appears in the traps logs and in `index=netops sourcetype="sc4snmp:traps"`.
 
