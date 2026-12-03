@@ -9,10 +9,12 @@ from _pytest.logging import caplog
 from splunk_connect_for_snmp.common.inventory_processor import (
     InventoryProcessor,
     InventoryRecordManager,
+    gen_walk_task,
     return_hosts_from_deleted_groups,
     transform_address_to_key,
     transform_key_to_address,
 )
+from splunk_connect_for_snmp.common.inventory_record import InventoryRecord
 
 mock_inventory_only_address = """address
 54.234.85.76"""
@@ -447,6 +449,61 @@ class TestInventoryProcessor(TestCase):
         ]
         inventory_processor.get_all_hosts()
         self.assertEqual(expected, inventory_processor.inventory_records)
+
+    def test_ipv6_literals_use_direct_host_path_without_changing_address_keys(self):
+        for address in ("fd00::1", "FE80:0000::0002", "::1"):
+            with self.subTest(address=address):
+                processor = InventoryProcessor(Mock(), Mock())
+                source_record = {"address": address, "port": 65535}
+                processor.process_line(source_record)
+
+                self.assertEqual(processor.single_hosts, [source_record])
+                processor.group_manager.return_element.assert_not_called()
+                key = transform_address_to_key(address, 65535)
+                self.assertEqual(key, f"{address}:65535")
+                self.assertEqual(transform_key_to_address(key), (address, 65535))
+
+    @mock.patch(
+        "splunk_connect_for_snmp.common.inventory_processor.CONFIG_FROM_MONGO",
+        True,
+    )
+    def test_group_ipv6_members_use_effective_port(self):
+        devices = [
+            {"address": "fd00::1"},
+            {"address": "fd00::2", "port": None},
+            {"address": "::3", "port": ""},
+            {"address": "fd00::4", "port": 65535},
+        ]
+        groups = {"routers": devices}
+        group_manager = Mock()
+        group_manager.return_element.return_value = [groups]
+        inventory = Mock()
+        inventory.find.return_value = [
+            {"address": "routers", "port": 1161, "profiles": []},
+            {"address": "fd00::1", "port": 1161, "profiles": []},
+            {"address": "fd00::1", "port": 161, "profiles": []},
+        ]
+        processor = InventoryProcessor(group_manager, inventory)
+
+        records, ports = processor.get_all_hosts()
+
+        self.assertEqual(ports, {"routers": 1161})
+        self.assertEqual(
+            [(row["address"], row["port"], row.get("group")) for row in records],
+            [
+                ("fd00::1", 1161, "routers"),
+                ("fd00::2", 1161, "routers"),
+                ("::3", 1161, "routers"),
+                ("fd00::4", 65535, "routers"),
+                ("fd00::1", 161, None),
+            ],
+        )
+        walk = gen_walk_task(InventoryRecord(**records[0]), group="routers")
+        self.assertEqual(walk["name"], "sc4snmp;fd00::1:1161;walk")
+        self.assertEqual(
+            return_hosts_from_deleted_groups(groups, {}, ports),
+            ["fd00::1:1161", "fd00::2:1161", "::3:1161", "fd00::4:65535"],
+        )
 
     @mock.patch(
         "splunk_connect_for_snmp.common.inventory_processor.ENABLE_FULL_WALK",
