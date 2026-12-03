@@ -22,7 +22,6 @@ import pytest
 from pysnmp.hlapi.v3arch.asyncio import (
     USM_AUTH_HMAC96_SHA,
     USM_PRIV_CFB128_AES,
-    CommunityData,
     ContextData,
     NotificationType,
     ObjectIdentity,
@@ -48,6 +47,7 @@ from integration_tests.utils.splunk_test_utils import (
     wait_for_splunk_search,
     wait_for_trap_receiver_ready,
 )
+from integration_tests.utils.traps import send_trap
 
 logger = logging.getLogger(__name__)
 HVR_NOTIFICATION_OID = "1.3.6.1.4.1.42705.1.3.0.1"
@@ -76,24 +76,6 @@ def _assert_trap_value_absent(service, marker, unexpected_value):
         _trap_value_search(marker, unexpected_value),
         f"trap {marker!r} indexed as {unexpected_value!r}",
     )
-
-
-async def send_trap(
-    host, port, object_identity, mib_to_load, community, mp_model, *var_binds
-):
-    error_indication, error_status, error_index, _ = await send_notification(
-        SnmpEngine(),
-        CommunityData(community, mpModel=mp_model),
-        await UdpTransportTarget.create((host, port)),
-        ContextData(),
-        "trap",
-        NotificationType(ObjectIdentity(object_identity))
-        .add_varbinds(*var_binds)
-        .load_mibs(mib_to_load),
-    )
-
-    if error_indication:
-        logger.error(f"{error_indication}")
 
 
 async def _send_hvr_trap(host, marker):
