@@ -45,6 +45,17 @@ The poller behaviour is configured via environment variables in `.env`. The inve
 
 Polling jitter spreads WALKs and POLLs over time to reduce bursts of SNMP traffic while keeping their configured intervals. It is disabled by default and uses a 60-second window when enabled.
 
+For example, two devices each use five profiles. Profiles A and B poll every 60 seconds, and profiles C, D, and E poll every 100 seconds. Each device gets two POLL schedules, one per frequency. Profiles in the same schedule share its jitter offset, and separate schedules can get different offsets.
+
+If the first POLLs would otherwise be due at 12:01:00, jitter could spread them as follows.
+
+| SNMP device | Profiles in its POLL task | Frequency   | Jitter offset | First POLL due |
+| ----------- | ------------------------- | ----------- | ------------- | -------------- |
+| `snmp-01`   | A, B                      | 60 seconds  | 5 seconds     | 12:01:05       |
+| `snmp-01`   | C, D, E                   | 100 seconds | 15 seconds    | 12:01:15       |
+| `snmp-02`   | A, B                      | 60 seconds  | 25 seconds    | 12:01:25       |
+| `snmp-02`   | C, D, E                   | 100 seconds | 40 seconds    | 12:01:40       |
+
 ### Requirements for polling jitter
 
 - **MongoDB schema version 6.** On an existing deployment, check that the `version` field in `sc4snmp.schema_version` is `6`. If the schema is older or the record is missing, follow the supported SC4SNMP upgrade path. A fresh installation initializes the schema during inventory setup.

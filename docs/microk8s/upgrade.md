@@ -17,7 +17,7 @@ See the following to update SC4SNMP.
 !!! warning
     Changing `mongodb.auth.enabled` from `true` to `false` in replication mode can leave the MongoDB members without a valid replica-set configuration. If MongoDB cannot elect a PRIMARY after the rollout, follow [Recover the replica set after disabling authentication](configuration/mongo-configuration.md#recover-the-replica-set-after-disabling-authentication).
 
-Before upgrading to a release with polling jitter, check the [MongoDB schema requirement](../configuration/poller-configuration.md#requirements-for-polling-jitter) and follow the [rolling upgrade sequence](../configuration/poller-configuration.md#upgrade-from-a-release-without-polling-jitter).
+Before upgrading to a release with polling jitter, check the [MongoDB schema requirement](../configuration/poller-configuration.md#requirements-for-polling-jitter). See [Enable polling jitter](../configuration/poller-configuration.md#enable-polling-jitter) for the Helm settings.
 
 Before rolling back to a release without polling jitter, disable jitter. Confirm it is off for all schedules and let pending and running polling work finish before rolling back.
 
