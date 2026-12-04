@@ -449,8 +449,8 @@ worker:
     # maximum resident memory used by one Celery prefork child before it is
     # recycled, in Celery kilobytes (1 unit = 1024 bytes). 0 disables memory recycling.
     maxMemoryPerChild: 0
-    # task timeout in seconds for a single discovery task; increase for large subnets to
-    # accommodate the nmap scan and SNMP checks across all IPs
+    # Hard timeout in seconds for one discovery task. SNMP probes stop at 90%
+    # of this value to leave time to save results.
     taskTimeout: 2400
     autoscaling:
       # enabling autoscaling for discovery worker pods
@@ -787,6 +787,9 @@ commonAnnotations: {}
 discovery:
   # Enables discovering SNMP enabled device and create CSV file.
   enabled: false
+  # Name of an existing PVC for discovery_devices.csv. Use ReadWriteMany for workers on multiple nodes.
+  # When set, the claim is used instead of the node-local discoveryPath.
+  existingClaim: ""
   # Number of subnet IPs checked concurrently inside one discovery task.
   subnetDiscoveryConcurrency: 10
   # list of kubernetes secrets name that will be used for discovery
