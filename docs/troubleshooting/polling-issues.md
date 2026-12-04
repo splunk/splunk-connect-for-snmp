@@ -65,6 +65,14 @@ If you put in only the IP address (for example, `127.0.0.1`), then errors will b
 Enable the small walk profile by limiting the OID tree polled. See [Profiles configuration](../configuration/profiles.md#walk-profile) and define a walk profile with a restricted set of MIBs in your scheduler config file.
 
 
+## Polling is delayed after changing jitter
+
+After you enable or disable polling jitter or change its window, existing schedules keep their next run time. A device with a long polling interval can take longer to show the change.
+
+- Check that the [polling jitter settings](../configuration/poller-configuration.md#polling-jitter) are correct and that the deployment finished applying them.
+- For a new device, check that its first WALK completed before expecting POLL data in Splunk.
+- If the expected run time has passed, use [Polling status](configuring-logs.md#polling-status) to check for polling errors. If polling succeeded but data is still missing, check [Splunk task status](configuring-logs.md#splunk-task-status).
+
 ## An error of SNMP isWalk=True blocks traffic on the SC4SNMP instance
 
 If you see many `An error of SNMP isWalk=True` errors in your logs, that means that there is a connection problem

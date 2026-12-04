@@ -7,6 +7,7 @@
   proxy](docs/microk8s/gui/enable-gui.md#running-the-gui-behind-a-reverse-proxy).
 - `UI.backEnd.trustedProxyCIDRs`: the backend trusts `X-Forwarded-For` only from callers inside these ranges (the frontend pods), so login rate limiting stays per client for any backend Service type and cannot be spoofed by callers outside them.
 - Optional `UI.backEnd.networkPolicy.enabled` creates a NetworkPolicy that allows ingress to the UI backend only from the UI frontend pods (requires a network plugin that enforces NetworkPolicy and `UI.backEnd.serviceType: ClusterIP`).
+- **Polling jitter** spreads scheduled WALKs and POLLs over time to reduce bursts of SNMP traffic while preserving their configured intervals.
 
 ### Changed
 - Inventory job now takes its log level from `poller.logLevel` instead of `scheduler.logLevel`, defaulting to `INFO`.

@@ -41,6 +41,67 @@ poller:
 The poller behaviour is configured via environment variables in `.env`. The inventory is configured in a separate `inventory.csv` file - see [Inventory configuration](inventory.md).
 ///
 
+## Polling jitter
+
+Polling jitter spreads WALKs and POLLs over time to reduce bursts of SNMP traffic while keeping their configured intervals. It is disabled by default and uses a 60-second window when enabled.
+
+For example, two devices each use five profiles. Profiles A and B poll every 60 seconds, and profiles C, D, and E poll every 100 seconds. Each device gets two POLL schedules, one per frequency. Profiles in the same schedule share its jitter offset, and separate schedules can get different offsets.
+
+If the first POLLs would otherwise be due at 12:01:00, jitter could spread them as follows.
+
+| SNMP device | Profiles in its POLL task | Frequency   | Jitter offset | First POLL due |
+| ----------- | ------------------------- | ----------- | ------------- | -------------- |
+| `snmp-01`   | A, B                      | 60 seconds  | 5 seconds     | 12:01:05       |
+| `snmp-01`   | C, D, E                   | 100 seconds | 15 seconds    | 12:01:15       |
+| `snmp-02`   | A, B                      | 60 seconds  | 25 seconds    | 12:01:25       |
+| `snmp-02`   | C, D, E                   | 100 seconds | 40 seconds    | 12:01:40       |
+
+### Requirements for polling jitter
+
+- **MongoDB schema version 6.** On an existing deployment, check that the `version` field in `sc4snmp.schema_version` is `6`. If the schema is older or the record is missing, follow the supported SC4SNMP upgrade path. A fresh installation initializes the schema during inventory setup.
+
+### Enable polling jitter
+
+/// tab | microk8s
+Enable jitter in `values.yaml` under `scheduler.pollingJitter`.
+
+```yaml
+scheduler:
+  pollingJitter:
+    enabled: true
+    windowSeconds: 60
+```
+
+Helm requires `windowSeconds` to be a whole number from 1 through 86,400.
+
+To apply changes, run the upgrade command.
+
+```shell
+microk8s helm3 upgrade --install snmp -f values.yaml splunk-connect-for-snmp/splunk-connect-for-snmp --namespace=sc4snmp --create-namespace
+```
+///
+
+/// tab | docker compose
+Enable jitter in `.env`.
+
+```text
+POLLING_JITTER_ENABLED=true
+POLLING_JITTER_WINDOW_SECONDS=60
+```
+
+When jitter is enabled, set the window to a whole number from 1 through 86,400 seconds.
+
+Apply changes from the `docker_compose` directory.
+
+```shell
+sudo docker compose up -d
+```
+///
+
+An offset is at least one second and stays below the polling interval. For example, a 10-second POLL with a 60-second window can receive an offset of 1–9 seconds. Several schedules can receive the same offset.
+
+Settings changes apply gradually. Existing schedules keep their next run time. See [Polling is delayed after changing jitter](../troubleshooting/polling-issues.md#polling-is-delayed-after-changing-jitter).
+
 ### Disable automatic polling of base profiles
 
 There are [two profiles](https://github.com/splunk/splunk-connect-for-snmp/blob/main/splunk_connect_for_snmp/profiles/base.yaml) that are being polled by default, so that even without any configuration set up, you can see
