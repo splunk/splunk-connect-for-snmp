@@ -1,3 +1,4 @@
+import argparse
 import ipaddress
 import logging
 import os
@@ -6,6 +7,7 @@ from contextlib import suppress
 
 import pymongo
 import yaml
+from redbeat.schedulers import get_redis
 
 from splunk_connect_for_snmp import customtaskmanager
 from splunk_connect_for_snmp.common.common import human_bool
@@ -14,6 +16,11 @@ from splunk_connect_for_snmp.common.customised_json_formatter import (
 )
 from splunk_connect_for_snmp.common.discovery_record import DiscoveryRecord
 from splunk_connect_for_snmp.common.task_generator import DiscoveryTaskGenerator
+from splunk_connect_for_snmp.discovery.configuration import (
+    activate_discovery_snapshot,
+    get_discovery_snapshot,
+    reset_discovery_ui_database,
+)
 from splunk_connect_for_snmp.poller import app
 
 with suppress(ImportError, OSError):
@@ -27,6 +34,7 @@ DISCOVERY_CONFIG_PATH = os.getenv(
 MONGO_URI = os.getenv("MONGO_URI")
 MONGO_DB = os.getenv("MONGO_DB", "sc4snmp")
 CONFIG_FROM_MONGO = human_bool(os.getenv("CONFIG_FROM_MONGO", "false").lower())
+DISCOVERY_SNAPSHOT_ID = os.getenv("DISCOVERY_SNAPSHOT_ID")
 CHAIN_OF_TASKS_EXPIRY_TIME = int(os.getenv("CHAIN_OF_TASKS_EXPIRY_TIME", "60"))
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
@@ -55,51 +63,43 @@ def check_ipv6(subnet):
     return isinstance(network, ipaddress.IPv6Network)
 
 
-def configure_discovery_ui_database(mongo_client, file_autodiscovery):
-    """
-    Returns the autodiscovery entries that should be scheduled. When CONFIG_FROM_MONGO is enabled the entries are
-    read from the discovery_ui collection (managed by the UI), which is seeded from the configuration file the first
-    time the Mongo mode is used. When it's disabled again, the collection is dropped and the file is used.
+def _discovery_schedule_lock():
+    return get_redis(app).lock(
+        "sc4snmp:discovery:configuration-lock", timeout=600, blocking_timeout=120
+    )
 
-    The flag is kept in its own collection (used_ui_discovery) and not in used_ui, because the inventory and the
-    discovery loaders can run at the same time and both upsert their flag.
-    """
-    database = mongo_client[MONGO_DB]
-    used_ui_collection = database.used_ui_discovery
-    used_ui_doc = used_ui_collection.find_one() or {}
-    used_ui = used_ui_doc.get("used_ui_discovery", False)
-    discovery_collection = database.discovery_ui
 
-    if CONFIG_FROM_MONGO and not used_ui:
-        existing_names = {
-            document["name"] for document in discovery_collection.find({}, {"name": 1})
-        }
-        documents = [
-            dict(value, name=name)
-            for name, value in file_autodiscovery.items()
-            if name not in existing_names
-        ]
-        if documents:
-            discovery_collection.insert_many(documents)
-        used_ui_collection.update_one(
-            {}, {"$set": {"used_ui_discovery": True}}, upsert=True
-        )
-    elif not CONFIG_FROM_MONGO and used_ui:
-        discovery_collection.drop()
-        used_ui_collection.update_one(
-            {}, {"$set": {"used_ui_discovery": False}}, upsert=True
-        )
+def _reconcile_schedules(autodiscovery, ipv6_enabled):
+    task_configs = []
+    for key, value in autodiscovery.items():
+        discovery_record = DiscoveryRecord(**dict(value, discovery_name=key))
+        if check_ipv6(value["network_address"]) and not ipv6_enabled:
+            logger.info(
+                "Skipping task for the discovery: %s because IPv6 is disabled.", key
+            )
+            continue
+        task_configs.append(autodiscovery_task_definition(discovery_record, app))
 
-    if CONFIG_FROM_MONGO:
-        return {
-            document["name"]: {
-                key: value
-                for key, value in document.items()
-                if key not in ("_id", "name")
-            }
-            for document in discovery_collection.find({}, {"_id": 0})
-        }
-    return file_autodiscovery
+    periodic_obj = customtaskmanager.CustomPeriodicTaskManager()
+    if periodic_obj.did_expiry_time_change(
+        CHAIN_OF_TASKS_EXPIRY_TIME, [customtaskmanager.DISCOVERY_TASK]
+    ):
+        logger.info("Task expiry time was modified, generating new tasks for discovery")
+
+    active_schedules = []
+    for task_config in task_configs:
+        logger.info("Adding discovery task: %s", task_config["name"])
+        periodic_obj.manage_task(**task_config)
+        active_schedules.append(task_config["name"])
+    periodic_obj.delete_unused_discovery_tasks(active_schedules)
+
+
+def reset_ui_state():
+    if not MONGO_URI:
+        raise ValueError("MONGO_URI is required to reset Discovery UI configuration")
+    with pymongo.MongoClient(MONGO_URI) as mongo_client:
+        with _discovery_schedule_lock():
+            reset_discovery_ui_database(mongo_client[MONGO_DB])
 
 
 def load():
@@ -108,42 +108,34 @@ def load():
             config_runtime = yaml.safe_load(file)
         ipv6_enabled = config_runtime.get("ipv6Enabled", False)
         autodiscovery = config_runtime.get("autodiscovery", {}) or {}
-        if MONGO_URI:
-            mongo_client = pymongo.MongoClient(MONGO_URI)
-            try:
-                autodiscovery = configure_discovery_ui_database(
-                    mongo_client, autodiscovery
+        if not MONGO_URI:
+            if CONFIG_FROM_MONGO or DISCOVERY_SNAPSHOT_ID:
+                raise ValueError(
+                    "MONGO_URI is required when CONFIG_FROM_MONGO is enabled"
                 )
-            finally:
-                mongo_client.close()
-        elif CONFIG_FROM_MONGO:
-            raise ValueError("MONGO_URI is required when CONFIG_FROM_MONGO is enabled")
-        periodic_obj = customtaskmanager.CustomPeriodicTaskManager()
-        expiry_time_changed = periodic_obj.did_expiry_time_change(
-            CHAIN_OF_TASKS_EXPIRY_TIME, [customtaskmanager.DISCOVERY_TASK]
-        )
-        if expiry_time_changed:
-            logger.info(
-                f"Task expiry time was modified, generating new tasks for discovery"
-            )
+            _reconcile_schedules(autodiscovery, ipv6_enabled)
+            return 0
 
-        active_schedules = []
-        for key, value in autodiscovery.items():
-            value["discovery_name"] = key
-            discovery_record = DiscoveryRecord(**value)
-            is_ipv6 = check_ipv6(value["network_address"])
-            if not is_ipv6 or (is_ipv6 and ipv6_enabled):
-                logger.info(f"Adding the task for {key}")
-                task_config = autodiscovery_task_definition(
-                    discovery_record=discovery_record, app=app
+        with pymongo.MongoClient(MONGO_URI) as mongo_client:
+            database = mongo_client[MONGO_DB]
+            with _discovery_schedule_lock():
+                if not CONFIG_FROM_MONGO:
+                    if not DISCOVERY_SNAPSHOT_ID:
+                        reset_discovery_ui_database(database)
+                        _reconcile_schedules(autodiscovery, ipv6_enabled)
+                    return 0
+
+                snapshot = get_discovery_snapshot(
+                    database, autodiscovery, DISCOVERY_SNAPSHOT_ID
                 )
-                periodic_obj.manage_task(**task_config)
-                active_schedules.append(task_config["name"])
-            else:
-                logger.info(
-                    f"Skipping task for the discovery: {key} because IPv6 is disabled."
-                )
-        periodic_obj.delete_unused_discovery_tasks(active_schedules)
+                if snapshot is None:
+                    logger.info(
+                        "No applicable Discovery snapshot. Keeping existing schedules."
+                    )
+                    return 0
+                entries, manifest = snapshot
+                _reconcile_schedules(entries, ipv6_enabled)
+                activate_discovery_snapshot(database, manifest)
         return 0
     except Exception as e:
         logger.error(f"Error occurred while creating the task: {e}")
@@ -151,6 +143,10 @@ def load():
 
 
 if __name__ == "__main__":
-    r = load()
-    if r:
-        sys.exit(0)
+    parser = argparse.ArgumentParser(description="Manage Discovery schedules")
+    parser.add_argument("--reset-ui-state", action="store_true")
+    arguments = parser.parse_args()
+    if arguments.reset_ui_state:
+        reset_ui_state()
+    else:
+        sys.exit(load())

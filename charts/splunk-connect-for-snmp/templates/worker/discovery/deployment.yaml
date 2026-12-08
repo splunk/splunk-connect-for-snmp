@@ -83,9 +83,14 @@ spec:
         - name: tmp
           emptyDir: {}
         - name: discovery-volume
+          {{- if .Values.discovery.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.discovery.existingClaim | quote }}
+          {{- else }}
           hostPath:
-            path: {{ .Values.discovery.discoveryPath }}
+            path: {{ .Values.discovery.discoveryPath | quote }}
             type: Directory
+          {{- end }}
         {{- range (.Values.discovery).usernameSecrets }}
         - name: {{ . }}-snmpv3-secrets
           secret:
