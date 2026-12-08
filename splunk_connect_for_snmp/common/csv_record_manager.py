@@ -1,68 +1,81 @@
 import csv
 import os
+from collections.abc import Mapping
+from pathlib import Path
+from stat import S_IMODE
+from tempfile import NamedTemporaryFile
 
 from celery.utils.log import get_task_logger
 
 logger = get_task_logger(__name__)
 
+DISCOVERY_RESULT_FIELDS = (
+    "key",
+    "subnet",
+    "ip",
+    "port",
+    "version",
+    "group",
+    "secret",
+    "community",
+)
+
+
+def normalize_discovery_row(row: Mapping[str, object]) -> dict[str, str]:
+    """Use the same row values for CSV output and MongoDB deduplication."""
+    return {
+        field: "" if row.get(field) is None else str(row[field]).strip()
+        for field in DISCOVERY_RESULT_FIELDS
+    }
+
 
 class CSVRecordManager:
     def __init__(self, filename):
         self.filename = filename
-        self.columns = [
-            "key",
-            "subnet",
-            "ip",
-            "port",
-            "version",
-            "group",
-            "secret",
-            "community",
-        ]
+        self.columns = DISCOVERY_RESULT_FIELDS
 
         try:
             if not os.path.isfile(filename):
-                with open(filename, mode="w", newline="") as f:
+                with open(filename, mode="w", newline="", encoding="utf-8") as f:
                     writer = csv.DictWriter(f, fieldnames=self.columns)
                     writer.writeheader()
                 self.rows = []
             else:
-                with open(filename, newline="") as f:
+                with open(filename, newline="", encoding="utf-8") as f:
                     reader = csv.DictReader(f)
-                    self.rows = list(reader)
+                    self.rows = [normalize_discovery_row(row) for row in reader]
         except Exception as e:
             logger.error(f"Error occurred while reading CSV file: {e}")
             raise
 
-    def _normalize_row(self, row: dict) -> dict:
-        """Strip whitespace and ensure all keys exist with empty string defaults."""
-        return {k: str(v).strip() if v is not None else "" for k, v in row.items()}
-
     def _write_to_csv(self):
-        """Save current rows back to the CSV file."""
+        """Publish the updated backup after the entire CSV has been written."""
         try:
-            with open(self.filename, mode="w", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=self.columns)
+            path = Path(self.filename).resolve()
+            with NamedTemporaryFile(
+                mode="w",
+                newline="",
+                encoding="utf-8",
+                dir=path.parent,
+                delete_on_close=False,
+            ) as staged_csv:
+                writer = csv.DictWriter(staged_csv, fieldnames=self.columns)
                 writer.writeheader()
                 writer.writerows(self.rows)
+                staged_csv.close()
+                os.chmod(staged_csv.name, S_IMODE(path.stat().st_mode))
+                os.replace(staged_csv.name, path)
         except Exception as e:
             logger.error(f"Error occurred while writing CSV: {e}")
             raise
 
-    def create_rows(self, inputs, delete_flag):
-        """Add new rows into the CSV, also replace missing values with empty strings and removes duplicate rows."""
+    def create_rows(self, inputs):
+        """Append rows to the backup, skipping sightings with identical values."""
         try:
-            new_rows = [self._normalize_row(row) for row in inputs]
-
-            # Deduplicate: use tuple of values as unique key
-            if delete_flag:
-                existing = set({})
-            else:
-                existing = {
-                    tuple(row[col] for col in self.columns) for row in self.rows
-                }
-            for row in new_rows:
-                key = tuple(row[col] for col in self.columns)
+            existing = {tuple(row.values()) for row in self.rows}
+            for input_row in inputs:
+                row = normalize_discovery_row(input_row)
+                key = tuple(row.values())
                 if key not in existing:
                     self.rows.append(row)
                     existing.add(key)
