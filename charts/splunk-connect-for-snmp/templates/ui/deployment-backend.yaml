@@ -55,6 +55,14 @@ spec:
         env:
         {{ include "splunk-connect-for-snmp.redis-env" . | nindent 8 }}
         {{ include "splunk-connect-for-snmp.mongodb-env" . | nindent 8 }}
+        - name: DISCOVERY_TASK_TIMEOUT
+          value: {{ .Values.worker.discovery.taskTimeout | default "2400" | quote }}
+        - name: SUBNET_DISCOVERY_CONCURRENCY
+          value: {{ .Values.discovery.subnetDiscoveryConcurrency | default "10" | quote }}
+        - name: UDP_CONNECTION_TIMEOUT
+          value: {{ .Values.worker.udpConnectionTimeout | default "3" | quote }}
+        - name: UDP_CONNECTION_RETRIES
+          value: {{ .Values.worker.udpConnectionRetries | default "5" | quote }}
         - name: JOB_CONFIG_PATH
           value: /config/job_config.yaml
         - name: JOB_NAMESPACE
