@@ -1676,14 +1676,14 @@ dev = ["black (==22.3.0)", "bump2version (>=1.0.1)", "doc8 (>=1.1.1)", "flake8 (
 
 [[package]]
 name = "pysnmp"
-version = "7.1.34"
+version = "7.1.35"
 description = "A Python library for SNMP"
 optional = false
 python-versions = ">=3.11.5"
 groups = ["main"]
 files = [
-    {file = "pysnmp-7.1.34-py3-none-any.whl", hash = "sha256:9097abff09312cffc83b8cb2e36b72e3e9a8f986dc4e7d1218745d2fca94390b"},
-    {file = "pysnmp-7.1.34.tar.gz", hash = "sha256:611396f52c4f38aa13597da57195078a6a09dfd1d86ca776d1fa0ef65c1475a5"},
+    {file = "pysnmp-7.1.35-py3-none-any.whl", hash = "sha256:b84aa607e213d8d8ee063bad76c4083939072135a67b3d60c50b3be31b92af30"},
+    {file = "pysnmp-7.1.35.tar.gz", hash = "sha256:e45beab8c1951ca60863d55cafc7ecb40efbfdbbf196b30d4ac483d20fac490e"},
 ]
 
 [package.dependencies]
