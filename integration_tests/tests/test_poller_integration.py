@@ -111,6 +111,16 @@ def hvr_poller_mib_environment(request):
             update_inventory_compose([inventory_record])
             inventory_configured = True
             upgrade_docker_compose()
+            # Confirm periodic polling before replacing the initial worker.
+            service = request.getfixturevalue("setup_splunk")
+            for _ in range(2):
+                _wait_for_poller_field(
+                    service,
+                    target,
+                    HVR_POLLER_CONTROL_FIELD,
+                    HVR_POLLER_CONTROL_VALUE,
+                    int(time.time()) + 1,
+                )
 
         with mib_index_refresh_test_environment(
             deployment,
@@ -239,6 +249,84 @@ class TestProfiles:
 
 
 @pytest.fixture(scope="class")
+def setup_value_type_differs_from_mib(request):
+    """
+    The simulator (integration_tests/snmpsim/data/public.snmprec) answers with an
+    INTEGER for cucsComputeRackUnitModel.1, which the MIB declares as SnmpAdminString,
+    and with a normal string for cucsComputeRackUnitSerial.1.
+    """
+    trap_external_ip = request.config.getoption("trap_external_ip")
+    deployment = request.config.getoption("sc4snmp_deployment")
+    profile = {
+        "value_type_differs_from_mib": {
+            "frequency": 5,
+            "varBinds": [
+                yaml_escape_list(
+                    sq("CISCO-UNIFIED-COMPUTING-COMPUTE-MIB"),
+                    sq("cucsComputeRackUnitModel"),
+                ),
+                yaml_escape_list(
+                    sq("CISCO-UNIFIED-COMPUTING-COMPUTE-MIB"),
+                    sq("cucsComputeRackUnitSerial"),
+                ),
+            ],
+        }
+    }
+    inventory_record = (
+        f"{trap_external_ip},1166,2c,public,,,600,value_type_differs_from_mib,,"
+    )
+
+    if str(deployment) == "microk8s":
+        update_profiles_microk8s(profile)
+        update_file_microk8s([inventory_record], "inventory.yaml")
+        upgrade_helm_microk8s(["inventory.yaml", "profiles.yaml"])
+    else:
+        update_profiles_compose(profile)
+        update_inventory_compose([inventory_record])
+        upgrade_docker_compose()
+    time.sleep(30)
+    yield
+    if str(deployment) == "microk8s":
+        update_file_microk8s([f"{inventory_record}t"], "inventory.yaml")
+        upgrade_helm_microk8s(["inventory.yaml"])
+    else:
+        update_inventory_compose([f"{inventory_record}t"])
+        upgrade_docker_compose()
+    time.sleep(20)
+
+
+@pytest.mark.usefixtures("setup_value_type_differs_from_mib")
+@pytest.mark.part1
+class TestValueTypeDiffersFromMib:
+    """
+    A value whose SNMP type differs from the type declared in its MIB must not make
+    the poll fail: before the fix pysnmp raised
+    AttributeError: 'SnmpAdminString' object has no attribute 'getNamedValues'
+    and no data from the poll reached Splunk.
+    """
+
+    def test_value_with_unexpected_type_is_kept(self, setup_splunk):
+        search_string = f"""search index=netops sourcetype="sc4snmp:event"
+        "CISCO-UNIFIED-COMPUTING-COMPUTE-MIB.cucsComputeRackUnitModel" """
+        logger.info("Integration test: INTEGER sent for an SnmpAdminString object")
+        result_count, metric_count = run_retried_single_search(
+            setup_splunk, search_string, 2
+        )
+        assert result_count > 0
+        assert metric_count > 0
+
+    def test_other_values_from_the_same_poll_are_kept(self, setup_splunk):
+        search_string = f"""search index=netops sourcetype="sc4snmp:event"
+        "CISCO-UNIFIED-COMPUTING-COMPUTE-MIB.cucsComputeRackUnitSerial" "FCH12345ABC" """
+        logger.info("Integration test: values next to a mismatched value are kept")
+        result_count, metric_count = run_retried_single_search(
+            setup_splunk, search_string, 2
+        )
+        assert result_count > 0
+        assert metric_count > 0
+
+
+@pytest.fixture(scope="class")
 def setup_profiles(request):
     trap_external_ip = request.config.getoption("trap_external_ip")
     deployment = request.config.getoption("sc4snmp_deployment")
@@ -350,7 +438,7 @@ def setup_smart_profiles(request):
     logger.info("Integration test for fields smart profiles")
     profile = {
         "smart_profile_field": {
-            "frequency": 3,
+            "frequency": 5,
             "condition": {
                 "type": "field",
                 "field": "SNMPv2-MIB.sysDescr",
@@ -389,7 +477,7 @@ def setup_smart_profiles(request):
 @pytest.mark.part1
 class TestSmartProfiles:
     def test_smart_profiles_field(self, setup_splunk):
-        search_string = """| mpreview index=netmetrics| spath profiles | search profiles=smart_profile_field | search icmpOutDestUnreachs """
+        search_string = """| mpreview index=netmetrics earliest=-30s | spath profiles | search profiles=smart_profile_field frequency=5 | search icmpOutDestUnreachs """
         result_count, metric_count = run_retried_single_search(
             setup_splunk, search_string, 2
         )
@@ -430,37 +518,70 @@ class TestSmartProfiles:
 def setup_modify_profile(request):
     trap_external_ip = request.config.getoption("trap_external_ip")
     deployment = request.config.getoption("sc4snmp_deployment")
+    profile_name, frequency, smart_profiles = getattr(
+        request, "param", ("test_modify", 5, False)
+    )
     profile = {
-        "test_modify": {
-            "frequency": 5,
+        profile_name: {
+            "frequency": frequency,
             "varBinds": [yaml_escape_list(sq("UDP-MIB"))],
         },
     }
-    if deployment == "microk8s":
-        update_profiles_microk8s(profile)
-        update_file_microk8s(
-            [f"{trap_external_ip},,2c,public,,,600,test_modify,f,"], "inventory.yaml"
-        )
-        upgrade_helm_microk8s(["inventory.yaml", "profiles.yaml"])
-    else:
-        update_profiles_compose(profile)
-        update_inventory_compose(
-            [f"{trap_external_ip},,2c,public,,,600,test_modify,f,"]
-        )
-        upgrade_docker_compose()
-    time.sleep(30)
-    yield
-    if deployment == "microk8s":
-        update_file_microk8s(
-            [f"{trap_external_ip},,2c,public,,,600,test_modify,f,t"], "inventory.yaml"
-        )
-        upgrade_helm_microk8s(["inventory.yaml"])
-    else:
-        update_inventory_compose(
-            [f"{trap_external_ip},,2c,public,,,600,test_modify,f,t"]
-        )
-        upgrade_docker_compose()
-    time.sleep(20)
+    if smart_profiles:
+        profile[profile_name]["condition"] = {
+            "type": "field",
+            "field": "SNMPv2-MIB.sysDescr",
+            "patterns": [".*zeus.*"],
+        }
+    assigned_profile = "" if smart_profiles else profile_name
+    inventory_record = (
+        f"{trap_external_ip},,2c,public,,,600,{assigned_profile},"
+        f"{str(smart_profiles).lower()},"
+    )
+    earliest = int(time.time())
+    try:
+        if deployment == "microk8s":
+            update_profiles_microk8s(profile)
+            update_file_microk8s([inventory_record], "inventory.yaml")
+            upgrade_helm_microk8s(["inventory.yaml", "profiles.yaml"])
+        else:
+            update_profiles_compose(profile)
+            update_inventory_compose([inventory_record])
+            upgrade_docker_compose()
+        time.sleep(30)
+        yield profile_name, earliest
+    finally:
+        if deployment == "microk8s":
+            update_file_microk8s([f"{inventory_record}t"], "inventory.yaml")
+            upgrade_helm_microk8s(["inventory.yaml"])
+        else:
+            update_inventory_compose([f"{inventory_record}t"])
+            upgrade_docker_compose()
+        time.sleep(20)
+
+
+@pytest.mark.part2
+@pytest.mark.parametrize(
+    "setup_modify_profile",
+    [
+        pytest.param(("minimum_frequency_normal", 4, False), id="normal"),
+        pytest.param(("minimum_frequency_smart", 4, True), id="smart"),
+    ],
+    indirect=True,
+)
+def test_profile_frequency_below_minimum_is_set_to_five_seconds(
+    setup_modify_profile, setup_splunk
+):
+    profile_name, earliest = setup_modify_profile
+    result_count, metric_count = wait_for_splunk_search(
+        setup_splunk,
+        f"| mpreview index=netmetrics earliest={earliest} | spath profiles "
+        f"| search profiles={profile_name} frequency=5 | search UDP-MIB",
+        f"{profile_name} metrics with frequency=5",
+        timeout=180,
+    )
+    assert result_count > 0
+    assert metric_count > 0
 
 
 @pytest.mark.usefixtures("setup_modify_profile")
