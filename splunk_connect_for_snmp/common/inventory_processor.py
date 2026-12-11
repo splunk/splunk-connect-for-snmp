@@ -4,6 +4,7 @@ import os
 import sys
 from contextlib import suppress
 from csv import DictReader
+from ipaddress import IPv6Address
 from typing import List
 
 import pymongo
@@ -96,13 +97,27 @@ def return_hosts_from_deleted_groups(
     return inventory_lines_to_delete
 
 
+def _group_member_port(device, group_port):
+    port = device.get("port")
+    return group_port if port is None or str(port).strip() == "" else port
+
+
 def get_groups_keys(list_of_groups, group_name, inventory_group_port_mapping):
     group_port = inventory_group_port_mapping.get(group_name, 161)
-    groups_keys = [
-        f"{transform_address_to_key(element.get('address'), element.get('port', group_port))}"
-        for element in list_of_groups
+    return [
+        transform_address_to_key(
+            device["address"], _group_member_port(device, group_port)
+        )
+        for device in list_of_groups
     ]
-    return groups_keys
+
+
+def _is_ipv6_literal(address):
+    if ":" in address:
+        with suppress(ValueError):
+            IPv6Address(address)
+            return True
+    return False
 
 
 class InventoryProcessor:
@@ -151,8 +166,9 @@ class InventoryProcessor:
         # Inventory record is commented out
         if address.startswith("#"):
             logger.warning(f"Record: {address} is commented out. Skipping...")
-        # Address is an IP address
-        elif address[0].isdigit():
+        # Leading digits take the existing direct-host path. IPv6 can start
+        # with a letter or a colon, so recognize those literals as hosts too.
+        elif address[0].isdigit() or _is_ipv6_literal(address):
             self.single_hosts.append(source_record)
         # Address is a group
         else:
@@ -163,9 +179,8 @@ class InventoryProcessor:
         group_list = list(groups)
         if group_list:
             groups_object_list = list(group_list[0].values())
-            self.inventory_group_port_mapping[group_name] = (
-                source_object["port"] if source_object["port"] else 161
-            )
+            group_port = _group_member_port(source_object, 161)
+            self.inventory_group_port_mapping[group_name] = group_port
             for group_object in groups_object_list[0]:
                 host_group_object = copy.copy(source_object)
                 for key in group_object.keys():
@@ -176,7 +191,8 @@ class InventoryProcessor:
                             f"Key {key} is not allowed to be changed from the group level"
                         )
                 address = str(group_object["address"])
-                port = group_object.get("port")
+                port = _group_member_port(group_object, group_port)
+                host_group_object["port"] = port
                 host = transform_address_to_key(address, port)
                 self.hosts_from_groups[host] = True
                 host_group_object["group"] = group_name
