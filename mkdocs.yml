@@ -58,6 +58,7 @@ nav:
               - Configuring Profiles: "microk8s/gui/profiles-gui.md"
               - Configuring Groups: "microk8s/gui/groups-gui.md"
               - Configuring Inventory: "microk8s/gui/inventory-gui.md"
+              - Configuring Discovery: "microk8s/gui/discovery-gui.md"
               - Apply changes: "microk8s/gui/apply-changes.md"
           - Additional configuration:
               - Upgrade SC4SNMP: "microk8s/upgrade.md"

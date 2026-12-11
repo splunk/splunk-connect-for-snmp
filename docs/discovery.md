@@ -4,7 +4,7 @@
 The SNMP Discovery feature in Splunk Connect for SNMP provides an automated way to identify SNMP-enabled devices within user-specified subnets. Instead of manually scanning networks or maintaining a static list of devices, users can now use this feature to generate an up-to-date list of IP addresses where SNMP is actively running.
 
 !!! info
-    Review discovered devices in SC4SNMP UI or in the CSV backup. Use those results to update your SNMP polling configuration manually.
+    Review discovered devices and add them to Inventory from the [Discovery GUI](./microk8s/gui/discovery-gui.md). You can also use the CSV backup to update your SNMP polling configuration manually.
 
 
 ### This feature is useful when:
