@@ -61,10 +61,9 @@ Configure `poller.inventory` in your Helm values before applying Inventory chang
 2. In **Add discovered devices to Inventory**, choose a destination and review the **Add as** column for each device.
 
     - **Add as individual hosts** creates a separate Inventory host for each selected device.
+   ![Inventory destination and device preview](../../images/ui_docs/discovery/add_to_inventory_preview.png){ style="border:2px solid" }
     - **Use matched groups where active** adds each device to its matched group if the group exists in **Groups** and is present in **Inventory** without a pending removal. Devices in `default_group` or without an active matched group are added as individual hosts. This option is available when at least one selected device has an active matched group.
-
-    ![Inventory destination and device preview](../../images/ui_docs/discovery/add_to_inventory_preview.png){ style="border:2px solid" }
-
+    ![Inventory destination and device preview](../../images/ui_docs/discovery/add_to_inventory_group.png){ style="border:2px solid" }
 3. For individual hosts, review the polling settings. The same settings apply to all individual hosts in the selection. Group members use their group's polling settings.
 
     | Field | What to enter |
