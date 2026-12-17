@@ -283,6 +283,7 @@ def rerun_v2c_discovery(deployment, v2c_subnet):
     discovery_script = f"""
 from splunk_connect_for_snmp.common.discovery_record import DiscoveryRecord
 from splunk_connect_for_snmp.discovery.discovery_manager import Discovery
+from splunk_connect_for_snmp.poller import app
 
 record = DiscoveryRecord(
     discovery_name="integration_v2c",
@@ -301,11 +302,20 @@ record = DiscoveryRecord(
         "group": "autodiscovery-v2c",
     }}],
 )
+Discovery.bind(app)
 Discovery().do_work(record)
 """
+    # The exec process needs the connection URLs initialized by the worker entrypoint.
     run_checked(
         discovery_worker_exec_prefix(deployment)
-        + ["/app/.venv/bin/python", "-c", discovery_script],
+        + [
+            "/bin/sh",
+            "-ec",
+            ". /app/construct-connection-strings.sh\n"
+            'exec /app/.venv/bin/python -c "$1"',
+            "rerun-v2c-discovery",
+            discovery_script,
+        ],
     )
 
 

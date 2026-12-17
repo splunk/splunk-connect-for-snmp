@@ -138,17 +138,15 @@ def test_check_that_group_config_is_stored_upon_applying_configuration():
     p_groups.click_submit_button_for_add_group()
 
     # check no group
-    groups = values_reader.get_scheduler_groups()
-    assert "{}\n" == groups  # groups should be empty
+    assert values_reader.get_scheduler_groups() == {}
 
     # apply changes
     p_header.apply_changes()
     p_header.close_configuration_applied_notification_popup()
 
     # check that configuration is stored
-    expected_group_output = f"{group_name}: []\n"
-    groups = values_reader.get_scheduler_groups()
-    assert expected_group_output == groups
+    empty_group = {group_name: []}
+    assert values_reader.get_scheduler_groups() == empty_group
 
     # edit group
     p_groups.click_add_device_to_group(group_name)
@@ -161,17 +159,25 @@ def test_check_that_group_config_is_stored_upon_applying_configuration():
     p_groups.click_submit_button_for_add_device()
 
     # check that configuration is not changed because it has been not applied
-    groups = values_reader.get_scheduler_groups()
-    assert expected_group_output == groups
+    assert values_reader.get_scheduler_groups() == empty_group
 
     # apply changes
     p_header.apply_changes()
     p_header.close_configuration_applied_notification_popup()
 
     # check that configuration is stored
-    expected_groups_output_2 = f"test-group-store:\n- address: {device_ip}\n  port: {port}\n  version: '{snmp_version}'\n  community: '{community_string}'\n  secret: '{secret}'\n  security_engine: {security_engine}\n"
-    groups = values_reader.get_scheduler_groups()
-    assert expected_groups_output_2 == groups
+    assert values_reader.get_scheduler_groups() == {
+        group_name: [
+            {
+                "address": device_ip,
+                "port": port,
+                "version": snmp_version,
+                "community": community_string,
+                "secret": secret,
+                "security_engine": security_engine,
+            }
+        ]
+    }
 
     # finalize - clear
     p_groups.delete_group_from_list(group_name)
@@ -181,8 +187,7 @@ def test_check_that_group_config_is_stored_upon_applying_configuration():
     p_header.close_configuration_applied_notification_popup()
 
     # check no group
-    groups = values_reader.get_scheduler_groups()
-    assert "{}\n" == groups  # groups should be empty
+    assert values_reader.get_scheduler_groups() == {}
 
 
 @pytest.mark.extended
