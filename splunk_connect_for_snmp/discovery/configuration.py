@@ -1,5 +1,7 @@
 from uuid import uuid4
 
+from splunk_connect_for_snmp.common.discovery_record import DiscoveryRecord
+
 
 def reset_discovery_ui_database(database):
     state = database.used_ui_discovery.find_one({}) or {}
@@ -44,7 +46,12 @@ def _initialize_discovery_ui_database(database, file_autodiscovery):
     """Seed drafts and record the Helm configuration separately from any UI edits."""
     generation = uuid4().hex
     snapshot_id = uuid4().hex
-    entries = [dict(value, name=name) for name, value in file_autodiscovery.items()]
+    entries = []
+    for name, value in file_autodiscovery.items():
+        effective = DiscoveryRecord(**value).dict(
+            exclude={"address", "discovery_name"}, exclude_none=True
+        )
+        entries.append(dict(effective, name=name))
     database.used_ui_discovery.update_one(
         {},
         {"$set": {"used_ui_discovery": False, "initializing": True}},

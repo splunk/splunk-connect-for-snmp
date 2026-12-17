@@ -36,7 +36,23 @@ def make_database(state=None, entries=None, revision=2):
 
 
 def test_initial_mongo_load_seeds_drafts_and_bootstrap_snapshot_from_helm():
-    database = make_database(entries=FILE_ENTRIES, revision=0)
+    file_entries = {
+        "from_file": {
+            "network_address": "192.0.2.0/30",
+            "community": "public",
+            "frequency": 600,
+            "port": None,
+            "delete_already_discovered": None,
+        }
+    }
+    normalized_entries = {
+        "from_file": {
+            **FILE_ENTRIES["from_file"],
+            "frequency": 21600,
+            "security_engine": "",
+        }
+    }
+    database = make_database(entries=normalized_entries, revision=0)
     with patch.object(
         configuration,
         "uuid4",
@@ -46,14 +62,18 @@ def test_initial_mongo_load_seeds_drafts_and_bootstrap_snapshot_from_helm():
         ],
     ):
         entries, manifest = configuration.get_discovery_snapshot(
-            database, FILE_ENTRIES, None
+            database, file_entries, None
         )
 
-    assert entries == FILE_ENTRIES
+    assert entries == normalized_entries
+    normalized_entry = dict(normalized_entries["from_file"], name="from_file")
     database.discovery_ui.update_one.assert_called_once_with(
         {"name": "from_file"},
-        {"$setOnInsert": dict(FILE_ENTRIES["from_file"], name="from_file")},
+        {"$setOnInsert": normalized_entry},
         upsert=True,
+    )
+    database.discovery_config_snapshots.insert_many.assert_called_once_with(
+        [{"snapshot_id": "snapshot", "kind": "entry", "entry": normalized_entry}]
     )
     database.discovery_config_snapshots.insert_one.assert_called_once_with(manifest)
     assert database.used_ui_discovery.update_one.call_count == 2
@@ -257,3 +277,25 @@ def test_port_validator_rejects_invalid_values(port):
 def test_port_validator_accepts_valid_values(port):
     record = DiscoveryRecord(network_address="10.0.0.0/24", port=port)
     assert record.port == (161 if port is None else port)
+
+
+@pytest.mark.parametrize(
+    "provided",
+    [
+        {},
+        {
+            "frequency": None,
+            "version": None,
+            "port": None,
+            "delete_already_discovered": None,
+        },
+    ],
+    ids=["omitted", "null"],
+)
+def test_discovery_record_applies_effective_defaults(provided):
+    record = DiscoveryRecord(network_address="192.0.2.0/24", **provided)
+
+    assert record.version == "2c"
+    assert record.frequency == 86400
+    assert record.port == 161
+    assert record.delete_already_discovered is False
