@@ -23,6 +23,7 @@ data:
         version: 2c
     discoveryPath: /home/devuser/discovery
     enabled: true
+    existingClaim: ""
     ipv6Enabled: true
     logLevel: INFO
     subnetDiscoveryConcurrency: 10
