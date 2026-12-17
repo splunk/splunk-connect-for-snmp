@@ -181,6 +181,10 @@ class InventoryProcessor:
             groups_object_list = list(group_list[0].values())
             group_port = _group_member_port(source_object, 161)
             self.inventory_group_port_mapping[group_name] = group_port
+            delete_flag = source_object.get("delete")
+            group_deleted = isinstance(delete_flag, (bool, str)) and human_bool(
+                delete_flag
+            )
             for group_object in groups_object_list[0]:
                 host_group_object = copy.copy(source_object)
                 for key in group_object.keys():
@@ -194,7 +198,9 @@ class InventoryProcessor:
                 port = _group_member_port(group_object, group_port)
                 host_group_object["port"] = port
                 host = transform_address_to_key(address, port)
-                self.hosts_from_groups[host] = True
+                # Only active groups take precedence over standalone hosts.
+                if not group_deleted:
+                    self.hosts_from_groups[host] = True
                 host_group_object["group"] = group_name
                 self.inventory_records.append(host_group_object)
         else:
