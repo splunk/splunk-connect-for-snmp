@@ -35,7 +35,7 @@ spec:
               - ALL
           readOnlyRootFilesystem: true
           runAsNonRoot: true
-        image: redis:8.10.2
+        image: redis:8.12.1
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 26379
