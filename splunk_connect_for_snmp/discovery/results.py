@@ -24,6 +24,7 @@ def store_discovered_devices(
         row = normalize_discovery_row(input_row)
         # The full CSV row identifies a sighting. The same entry and IP can have
         # distinct results when fields such as port or group change.
+        # nosemgrep: splunk.python-detect-crypto-imports
         row_id = sha256(json.dumps(row, sort_keys=True).encode("utf-8")).hexdigest()
         updates[row_id] = UpdateOne(
             {"_id": row_id},
