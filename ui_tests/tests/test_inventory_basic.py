@@ -129,16 +129,14 @@ def test_try_to_add_device_with_no_data_into_inventory():
     """
     host = "1.2.2.1"
     community = "teststring"
+    community_required = "Community is required for SNMP v1 and v2c."
 
     p_header.switch_to_inventory()
     p_inventory.click_add_new_device_group_button()
     p_inventory.click_submit_button_for_add_entry()
     error = p_inventory.get_host_missing_error()
     assert error == "Address or host name is required"
-    error = p_inventory.get_community_string_missing_error()
-    assert (
-        error == "When using SNMP version 1 or 2c, community string must be specified"
-    )
+    assert p_inventory.get_community_string_missing_error() == community_required
     is_on_list = p_inventory.check_if_entry_is_on_list(host, expected=False)
     assert is_on_list is False
 
@@ -146,18 +144,12 @@ def test_try_to_add_device_with_no_data_into_inventory():
     p_inventory.click_submit_button_for_add_entry()
     error = p_inventory.get_host_missing_error()
     assert error is None
-    error = p_inventory.get_community_string_missing_error()
-    assert (
-        error == "When using SNMP version 1 or 2c, community string must be specified"
-    )
+    assert p_inventory.get_community_string_missing_error() == community_required
     is_on_list = p_inventory.check_if_entry_is_on_list(host, expected=False)
     assert is_on_list is False
 
     p_inventory.set_community_string(community)
-    error = p_inventory.get_community_string_missing_error()
-    assert (
-        error == "When using SNMP version 1 or 2c, community string must be specified"
-    )
+    assert p_inventory.get_community_string_missing_error() == community_required
     p_inventory.click_submit_button_for_add_entry()
     is_on_list = p_inventory.check_if_entry_is_on_list(host, expected=True)
     assert is_on_list is True
