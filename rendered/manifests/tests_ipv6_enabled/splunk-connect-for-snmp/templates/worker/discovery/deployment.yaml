@@ -160,5 +160,5 @@ spec:
           emptyDir: {}
         - name: discovery-volume
           hostPath:
-            path: /home/devuser/discovery
+            path: "/home/devuser/discovery"
             type: Directory
