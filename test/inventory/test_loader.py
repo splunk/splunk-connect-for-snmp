@@ -1,14 +1,23 @@
 from unittest import TestCase, mock
 from unittest.mock import Mock, mock_open, patch
 
+import pytest
 from celery import chain, group, signature
 from celery.schedules import schedule
 from pymongo.results import UpdateResult
 
-from splunk_connect_for_snmp.common.inventory_processor import gen_walk_task
+from splunk_connect_for_snmp.common.inventory_processor import (
+    InventoryProcessor,
+    InventoryRecordManager,
+    gen_walk_task,
+)
 from splunk_connect_for_snmp.common.inventory_record import InventoryRecord
 from splunk_connect_for_snmp.customtaskmanager import POLL_TASK, WALK_TASK
-from splunk_connect_for_snmp.inventory.loader import load, transform_address_to_key
+from splunk_connect_for_snmp.inventory.loader import (
+    load,
+    manage_inventory_records,
+    transform_address_to_key,
+)
 
 mock_inventory = """address,port,version,community,secret,securityEngine,walk_interval,profiles,SmartProfiles,delete
 192.168.0.1,,2c,public,,,1805,test_1,False,False"""
@@ -63,6 +72,96 @@ default_profiles = {
         ],
     }
 }
+
+
+@pytest.mark.parametrize("group_first", [True, False])
+@pytest.mark.parametrize(
+    ("group_delete", "host_delete", "replaces_group", "expected_deletions"),
+    [
+        (True, False, True, 1),
+        ("true", False, True, 1),
+        (False, False, False, 0),
+        (False, True, False, 0),
+        (True, None, False, 1),
+        (True, True, False, 2),
+    ],
+)
+def test_apply_inventory_group_removal_with_replacement(
+    monkeypatch,
+    group_first,
+    group_delete,
+    host_delete,
+    replaces_group,
+    expected_deletions,
+):
+    monkeypatch.setattr(
+        "splunk_connect_for_snmp.common.inventory_processor.CONFIG_FROM_MONGO", True
+    )
+    monkeypatch.setattr(
+        "splunk_connect_for_snmp.inventory.loader.CONFIG_FROM_MONGO", True
+    )
+    group_name = "branch-office-switches"
+    address = "192.0.2.23"
+    shared_settings = {
+        "port": 1161,
+        "version": "2c",
+        "community": "test-community",
+        "profiles": "switch-profile",
+        "smart_profiles": False,
+        "walk_interval": 3600,
+    }
+    group = {"address": group_name, "delete": group_delete, **shared_settings}
+    drafts = [group]
+    if host_delete is not None:
+        drafts.append({"address": address, "delete": host_delete, **shared_settings})
+    if not group_first:
+        drafts.reverse()
+
+    mongo = Mock()
+    mongo.sc4snmp.inventory_ui.find.return_value = drafts
+    mongo.sc4snmp.inventory.update_one.return_value = Mock(
+        matched_count=0, upserted_id="runtime-host"
+    )
+    groups = Mock()
+    groups.return_element.return_value = [
+        {group_name: [{"address": address, "port": ""}]}
+    ]
+    processor = InventoryProcessor(groups, mongo.sc4snmp.inventory_ui)
+    records, _ = processor.get_all_hosts()
+    periodic = Mock()
+    manager = InventoryRecordManager(mongo, periodic)
+
+    assert not manage_inventory_records({}, False, [], False, records, manager, mongo)
+
+    target = f"{address}:1161"
+    assert (
+        periodic.mock_calls[:expected_deletions]
+        == [mock.call.delete_all_tasks_of_host(target)] * expected_deletions
+    )
+    if replaces_group or not group_delete:
+        assert len(periodic.mock_calls) == expected_deletions + 1
+        walk = periodic.manage_task.call_args.kwargs
+        assert walk["name"] == f"sc4snmp;{target};walk"
+        assert walk["schedule"].seconds == 3600
+        expected_group = None if replaces_group else group_name
+        assert walk["kwargs"].get("group") == expected_group
+        endpoint, operation = mongo.sc4snmp.inventory.update_one.call_args.args
+        assert endpoint == {"address": address, "port": 1161}
+        assert operation["$set"]["group"] == expected_group
+    else:
+        assert len(periodic.mock_calls) == expected_deletions
+        mongo.sc4snmp.inventory.update_one.assert_not_called()
+
+    expected_draft_removals = []
+    if group_delete:
+        expected_draft_removals.append(mock.call({"address": group_name}))
+        if host_delete:
+            expected_draft_removals.append(
+                mock.call({"address": address, "port": 1161})
+            )
+    draft_removals = mongo.sc4snmp.inventory_ui.delete_one.call_args_list
+    assert draft_removals == expected_draft_removals
+    assert mongo.sc4snmp.groups_ui.mock_calls == []
 
 
 @mock.patch(

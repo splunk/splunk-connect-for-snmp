@@ -21,8 +21,6 @@ from pydantic import BaseModel, validator
 from splunk_connect_for_snmp.common.common import human_bool
 
 DiscoveryStr = Union[None, str]
-DiscoveryInt = Union[None, int]
-DiscoveryBool = Union[None, bool]
 DiscoveryList = Union[None, List[dict]]
 
 
@@ -30,13 +28,13 @@ class DiscoveryRecord(BaseModel):
     discovery_name: DiscoveryStr
     network_address: DiscoveryStr
     address: DiscoveryStr
-    port: DiscoveryInt = 161
-    version: DiscoveryStr
+    port: int = 161
+    version: str = "2c"
     community: DiscoveryStr
     secret: DiscoveryStr
     security_engine: DiscoveryStr = ""
-    frequency: DiscoveryInt
-    delete_already_discovered: DiscoveryBool
+    frequency: int = 86400
+    delete_already_discovered: bool = False
     device_rules: DiscoveryList
 
     def __init__(self, *args, **kwargs):
