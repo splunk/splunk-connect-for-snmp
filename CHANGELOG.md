@@ -13,13 +13,22 @@
 - The MIB server is now sourced from [`splunk/mibs`](https://github.com/splunk/mibs) instead of `pysnmp/mibs`.
 - Add minimal polling frequency for profiles. Automatically set polling profile frequencies below 5 seconds to 5 seconds.
 - **Discovery page**
-  - Load Discovery entries from MongoDB when the UI is enabled, seeding missing entries from YAML on first use. Disabling the UI returns Discovery to YAML and removes the UI-managed Discovery collection.
-  - Add a Discovery Kubernetes Job manifest to the UI backend and worker when the UI and Discovery are enabled. This lets **Apply changes** reload Discovery independently of Inventory.
+  - Seed UI-managed Discovery from YAML and store it in MongoDB. Disabling the UI clears its Discovery configuration and returns to YAML.
+  - Run a separate Discovery job when applying Discovery changes from the UI.
+  - Save discovered devices and last-seen timestamps in MongoDB alongside the CSV backup.
+  - Share the CSV backup across Kubernetes workers with `discovery.existingClaim`.
+  - Document Discovery setup and Inventory import in the [Discovery GUI guide](docs/microk8s/gui/discovery-gui.md).
 
 ### Fixed
 - Raise the minimum PySNMP version to 7.1.34 so SNMP engines can start after the signed 32-bit Unix timestamp limit.
 - A value whose SNMP type differs from the type declared in its MIB no longer drops the whole poll. When `prettyPrint()` fails, the raw value is used and a warning with the OID, class, tag set and raw value is logged.
 - Validate Discovery ports as integers from 1 to 65535.
+- **Discovery page**
+  - Use the configuration captured at Apply time for queued Discovery jobs.
+  - Apply Discovery defaults when seeding the UI from YAML.
+  - Reserve time to save scan results and keep prior results after incomplete replacement scans.
+  - Recognize IPv6 literals as Inventory hosts and honor inherited group ports.
+  - Schedule standalone replacements when a group is removed in the same Inventory Apply.
 
 ## [1.18.1]
 
