@@ -24,8 +24,7 @@ class YamlValuesReader:
 
     def get_scheduler_groups(self):
         data = self._open_and_read_yaml_file()
-        profiles = data["scheduler"]["groups"]
-        return profiles
+        return yaml.safe_load(data["scheduler"]["groups"])
 
     def get_inventory_entries(self):
         data = self._open_and_read_yaml_file()
