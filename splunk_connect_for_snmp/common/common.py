@@ -136,7 +136,7 @@ def wait_for_mongodb_replicaset(logger=None, max_retries=120, retry_interval=5):
         logger.warning("MONGO_URI not set, exiting application")
         sys.exit(1)
 
-    logger.info(f"Waiting for MongoDB ReplicaSet to be ready and elect the primary...")
+    logger.info("Waiting for MongoDB ReplicaSet to be ready and elect the primary...")
 
     for attempt in range(1, max_retries + 1):
         if attempt != 1:
@@ -154,18 +154,18 @@ def wait_for_mongodb_replicaset(logger=None, max_retries=120, retry_interval=5):
                 if "replicaSet=" in mongo_uri:
                     if client.primary is None:
                         continue
-                    logger.info(f"PRIMARY found: {client.primary}")
+                    logger.info("PRIMARY found: %s", client.primary)
 
             logger.info("MongoDB is ready")
             return
 
         except (ServerSelectionTimeoutError, ConnectionFailure, Exception) as e:
             if attempt >= max_retries:
-                logger.info(f"MongoDB not ready after {max_retries * retry_interval}s")
-                logger.info(f"   Error: {e}")
+                logger.info("MongoDB not ready after %ss", max_retries * retry_interval)
+                logger.info("   Error: %s", e)
                 sys.exit(1)
 
-        logger.info(f"  Still waiting... ({attempt}/{max_retries})")
+        logger.info("  Still waiting... (%s/%s)", attempt, max_retries)
 
 
 def positive_integer(value: object, name: str, maximum: int | None = None) -> int:

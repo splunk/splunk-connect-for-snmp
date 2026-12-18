@@ -24,7 +24,7 @@ class GroupsPage:
         time.sleep(1)
 
     def set_group_name(self, group_name):
-        logger.info(f"Set group name: {group_name}")
+        logger.info("Set group name: %s", group_name)
         add_grp_input = self._get_group_name_input()
         add_grp_input.send_keys(group_name)
 
@@ -59,13 +59,13 @@ class GroupsPage:
         )
 
     def delete_group_from_list(self, group_name):
-        logger.info(f"Removing group from groups list: {group_name}")
+        logger.info("Removing group from groups list: %s", group_name)
         self.click_delete_group_button(group_name)
         self.confirm_delete()
         self.close_delete_popup()
 
     def click_delete_group_button(self, group_name):
-        logger.info(f"Clicking delete group button for: {group_name}")
+        logger.info("Clicking delete group button for: %s", group_name)
         delete_btn_for_group_with_name_xpath = f"//div[@data-test='sc4snmp:group' and child::*[text()='{group_name}']]//button[@data-test='sc4snmp:group:delete-group-button']"
         helper.safe_click(driver, delete_btn_for_group_with_name_xpath)
         time.sleep(1)
@@ -79,7 +79,7 @@ class GroupsPage:
         helper.wait_for_modal_overlay_to_close(driver)
 
     def click_add_device_to_group(self, group_name):
-        logger.info(f"Click add device to group: {group_name}")
+        logger.info("Click add device to group: %s", group_name)
         add_device_for_group_with_name_xpath = f"//div[@data-test='sc4snmp:group' and child::*[text()='{group_name}']]//button[@data-test='sc4snmp:group:new-device-button']"
         helper.safe_click(driver, add_device_for_group_with_name_xpath)
         time.sleep(1)
@@ -91,7 +91,7 @@ class GroupsPage:
         return err_msg.text
 
     def get_number_of_devices_for_group(self, group_name, expected=None):
-        logger.info(f"getting number of devices for group: {group_name}")
+        logger.info("getting number of devices for group: %s", group_name)
         device_row_xpath = "//tr[@data-test='sc4snmp:group-row']"
         if expected is not None:
             WebDriverWait(driver, 30).until(
@@ -104,7 +104,7 @@ class GroupsPage:
         return len(driver.find_elements(By.XPATH, device_row_xpath))
 
     def set_device_ip(self, device_ip, edit=False):
-        logger.info(f"set device ip: {device_ip}")
+        logger.info("set device ip: %s", device_ip)
         device_ip_field_xpath = "//div[@data-test='sc4snmp:form:ip-input']//input"
         ip_field = helper.wait_for_visible(driver, device_ip_field_xpath)
         if edit:
@@ -119,7 +119,7 @@ class GroupsPage:
         )
 
     def edit_group_name(self, group_name, new_group_name):
-        logger.info(f"change group name: {group_name} -> {new_group_name}")
+        logger.info("change group name: %s -> %s", group_name, new_group_name)
         edit_group_button_xpath = f"//div[@data-test='sc4snmp:group' and child::*[text()='{group_name}']]//button[@data-test='sc4snmp:group:edit-group-button']"
         helper.safe_click(driver, edit_group_button_xpath)
         add_grp_input = self._get_group_name_input()
@@ -165,19 +165,19 @@ class GroupsPage:
         helper.safe_click(driver, confirm_delete_xpath)
 
     def set_device_port(self, port, edit=False):
-        logger.info(f"set device port: {port}")
+        logger.info("set device port: %s", port)
         self._set_group_field("port", port, edit)
 
     def set_community_string(self, community_string, edit=False):
-        logger.info(f"set device community string: {community_string}")
+        logger.info("set device community string: %s", community_string)
         self._set_group_field("community_string", community_string, edit)
 
     def set_secret(self, secret, edit=False):
-        logger.info(f"set device secret: {secret}")
+        logger.info("set device secret: %s", secret)
         self._set_group_field("secret", secret, edit)
 
     def set_security_engine(self, security_engine, edit=False):
-        logger.info(f"set security engine: {security_engine}")
+        logger.info("set security engine: %s", security_engine)
         self._set_group_field("security_engine", security_engine, edit)
 
     def _set_group_field(self, field_name, value, edit=False):
@@ -193,7 +193,7 @@ class GroupsPage:
         field_input.send_keys(value)
 
     def set_snmp_version(self, snmp_version):
-        logger.info(f"set device snmp version: {snmp_version}")
+        logger.info("set device snmp version: %s", snmp_version)
         options = {
             "From inventory": "//button[@data-test='sc4snmp:form:version-from-inventory']",
             "1": "//button[@data-test='sc4snmp:form:version-1']",
@@ -210,23 +210,23 @@ class GroupsPage:
         option.click()
 
     def get_device_port(self, device_ip):
-        logger.info(f"get device port: {device_ip}")
+        logger.info("get device port: %s", device_ip)
         return self._get_group_field_value("port", device_ip)
 
     def get_device_snmp_version(self, device_ip):
-        logger.info(f"get device snmp_version: {device_ip}")
+        logger.info("get device snmp_version: %s", device_ip)
         return self._get_group_field_value("snmp_version", device_ip)
 
     def get_device_community_string(self, device_ip):
-        logger.info(f"get device community string: {device_ip}")
+        logger.info("get device community string: %s", device_ip)
         return self._get_group_field_value("community_string", device_ip)
 
     def get_device_secret(self, device_ip):
-        logger.info(f"get device secret: {device_ip}")
+        logger.info("get device secret: %s", device_ip)
         return self._get_group_field_value("secret", device_ip)
 
     def get_device_security_engine(self, device_ip):
-        logger.info(f"get device security engine {device_ip}")
+        logger.info("get device security engine %s", device_ip)
         return self._get_group_field_value("security_engine", device_ip)
 
     def _get_group_field_value(self, field, device_ip):
@@ -256,24 +256,24 @@ class GroupsPage:
             "//button[@data-test='sc4snmp:group:delete-group-button']"
         )
         delete_btns = driver.find_elements(By.XPATH, group_delete_btn_xpath)
-        logger.info(f"Need to remove {len(delete_btns)} items")
+        logger.info("Need to remove %s items", len(delete_btns))
         while len(delete_btns) > 0:
             delete_btns[0].click()
             time.sleep(1)
             self.confirm_delete()
             self.close_delete_popup()
             delete_btns = driver.find_elements(By.XPATH, group_delete_btn_xpath)
-            logger.info(f" {len(delete_btns)} more items for removal")
+            logger.info(" %s more items for removal", len(delete_btns))
 
     def click_bulk_add_to_group(self, group_name):
-        logger.info(f"Click bulk-add devices to group: {group_name}")
+        logger.info("Click bulk-add devices to group: %s", group_name)
         bulk_add_btn_xpath = f"//div[@data-test='sc4snmp:group' and child::*[text()='{group_name}']]//button[@data-test='sc4snmp:group:bulk-add-button']"
         bulk_add_btn = driver.find_element(By.XPATH, bulk_add_btn_xpath)
         bulk_add_btn.click()
         time.sleep(1)
 
     def switch_bulk_mode(self, mode):
-        logger.info(f"Switch bulk-add mode: {mode}")
+        logger.info("Switch bulk-add mode: %s", mode)
         mode_button_xpath = {
             "manual": "//button[@data-test='sc4snmp:bulk:mode-manual']",
             "paste": "//button[@data-test='sc4snmp:bulk:mode-paste']",
@@ -292,7 +292,7 @@ class GroupsPage:
         time.sleep(1)
 
     def set_bulk_row_field(self, field_name, index, value):
-        logger.info(f"set bulk row {index} field {field_name}: {value}")
+        logger.info("set bulk row %s field %s: %s", index, field_name, value)
         field_input_xpath = (
             f"//div[@data-test='sc4snmp:bulk:{field_name}-input']//input"
         )
@@ -315,13 +315,13 @@ class GroupsPage:
         self.set_bulk_row_field("security-engine", index, security_engine)
 
     def set_bulk_paste_text(self, text):
-        logger.info(f"set bulk paste text: {text}")
+        logger.info("set bulk paste text: %s", text)
         paste_input_xpath = "//div[@data-test='sc4snmp:bulk:paste-input']//textarea[@data-test='textbox']"
         paste_input = helper.wait_for_visible(driver, paste_input_xpath)
         paste_input.send_keys(text)
 
     def set_bulk_shared_field(self, field_name, value):
-        logger.info(f"set bulk shared field {field_name}: {value}")
+        logger.info("set bulk shared field %s: %s", field_name, value)
         field_input_xpath = (
             f"//div[@data-test='sc4snmp:bulk:shared-{field_name}-input']//input"
         )
@@ -341,7 +341,7 @@ class GroupsPage:
         self.set_bulk_shared_field("security-engine", security_engine)
 
     def set_bulk_shared_version(self, snmp_version):
-        logger.info(f"set bulk shared snmp version: {snmp_version}")
+        logger.info("set bulk shared snmp version: %s", snmp_version)
         options = {
             "From inventory": "//button[@data-test='sc4snmp:bulk:shared-version-from-inventory']",
             "1": "//button[@data-test='sc4snmp:bulk:shared-version-1']",

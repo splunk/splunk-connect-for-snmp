@@ -29,7 +29,7 @@ class ProfilesPage:
         helper.submit_form(driver, xpath)
 
     def select_profile_type(self, profile_type):
-        logger.info(f"Set profile type: {profile_type}")
+        logger.info("Set profile type: %s", profile_type)
         profiles = {
             "standard": "//button[@data-test='sc4snmp:form:condition-standard']",
             "base": "//button[@data-test='sc4snmp:form:condition-base']",
@@ -46,7 +46,7 @@ class ProfilesPage:
         option.click()
 
     def set_frequency(self, freq_value):
-        logger.info(f"Setting profile frequency: {freq_value}")
+        logger.info("Setting profile frequency: %s", freq_value)
         xpath = "//div[@data-test='sc4snmp:form:frequency-input']//input"
         freq_field = helper.wait_for_visible(driver, xpath)
         helper.clear_input(freq_field)
@@ -54,14 +54,14 @@ class ProfilesPage:
         freq_field.send_keys(freq_value)
 
     def set_profile_name(self, name):
-        logger.info(f"Setting profile name: {name}")
+        logger.info("Setting profile name: %s", name)
         xpath = "//div[@data-test='sc4snmp:form:profile-name-input']//input"
         name_input = helper.wait_for_visible(driver, xpath)
         helper.clear_input(name_input)  # this is useful when editing profile name
         name_input.send_keys(name)
 
     def add_varbind(self, mcomponent, mobject=None, mindex=None):
-        logger.info(f"Adding varBind: {mcomponent, mobject, mindex}")
+        logger.info("Adding varBind: %s", (mcomponent, mobject, mindex))
         add_varbind_button_xpath = "//div[@data-test='sc4snmp:form:add-varbinds']//span[contains(text(),'Add varBind')]"
         varbind_row_xpath = "//div[@data-test='sc4snmp:form:varbind-row']"
         previous_count = len(driver.find_elements(By.XPATH, varbind_row_xpath))
@@ -96,7 +96,10 @@ class ProfilesPage:
 
     def edit_varbind(self, new_mcomponent, new_mobject, new_mindex):
         logger.info(
-            f"Editing varBind new values: {new_mcomponent}, {new_mobject}, {new_mindex}"
+            "Editing varBind new values: %s, %s, %s",
+            new_mcomponent,
+            new_mobject,
+            new_mindex,
         )
         varbind_row_xpath = "//div[@data-test='sc4snmp:form:varbind-row']"
         varbinds_row = helper.wait_for_visible(driver, varbind_row_xpath)
@@ -118,20 +121,20 @@ class ProfilesPage:
         index_input.send_keys(new_mindex)
 
     def check_if_profile_is_configured(self, profile_name, expected=None):
-        logger.info(f"Checking if profile is on profiles list: {profile_name}")
+        logger.info("Checking if profile is on profiles list: %s", profile_name)
         profiles_name_xpath = "//td[@data-test='sc4snmp:profile-name']"
         return helper.entry_is_listed(
             driver, profiles_name_xpath, profile_name, expected
         )
 
     def delete_profile_from_list(self, profile_name):
-        logger.info(f"Removing profile from profiles list: {profile_name}")
+        logger.info("Removing profile from profiles list: %s", profile_name)
         self.click_delete_profile_button(profile_name)
         self._confirm_delete_profile()
         self.close_profile_delete_popup()
 
     def click_delete_profile_button(self, profile_name):
-        logger.info(f"click delete profile button -> {profile_name}")
+        logger.info("click delete profile button -> %s", profile_name)
         delete_btn_for_profile_with_name_xpath = f"//button[@data-test='sc4snmp:profile-row-delete' and ancestor::tr//td[normalize-space(.)='{profile_name}']]"
         helper.safe_click(driver, delete_btn_for_profile_with_name_xpath)
         time.sleep(1)
@@ -151,7 +154,7 @@ class ProfilesPage:
         helper.wait_for_modal_overlay_to_close(driver)
 
     def get_profile_type_for_profile_entry(self, profile_name):
-        logger.info(f"getting profile type for profile {profile_name}")
+        logger.info("getting profile type for profile %s", profile_name)
         profile_type_for_profile_with_name_xpath = f"//td[@data-test='sc4snmp:profile-type' and ancestor::tr//td[normalize-space(.)='{profile_name}']]"
         profile_type = driver.find_element(
             By.XPATH, profile_type_for_profile_with_name_xpath
@@ -159,7 +162,7 @@ class ProfilesPage:
         return profile_type.text
 
     def set_smart_profile_field(self, field_value):
-        logger.info(f"Setting smart profile field {field_value}")
+        logger.info("Setting smart profile field %s", field_value)
         smart_profile_field_xpath = (
             "//div[@data-test='sc4snmp:form:condition-field-input']//input"
         )
@@ -167,7 +170,7 @@ class ProfilesPage:
         field.send_keys(field_value)
 
     def add_smart_profile_pattern(self, pattern):
-        logger.info(f"Add smart profile pattern {pattern}")
+        logger.info("Add smart profile pattern %s", pattern)
         add_pattern_button_xpath = "//span[contains(text(),'Add pattern')]"
         add_pattern_button = helper.wait_for_visible(driver, add_pattern_button_xpath)
         add_pattern_button.click()
@@ -186,7 +189,7 @@ class ProfilesPage:
             return False
 
     def add_condition(self, field_value, operation, value):
-        logger.info(f"Adding condition: {field_value}, {operation}, {value}")
+        logger.info("Adding condition: %s, %s, %s", field_value, operation, value)
         add_condition_button_xpath = (
             "//div[@data-test='sc4snmp:form:add-conditional-profile']//button"
         )
@@ -216,7 +219,7 @@ class ProfilesPage:
         value_field.send_keys(value)
 
     def click_edit_profile(self, profile_name):
-        logger.info(f"Edit profile: {profile_name}")
+        logger.info("Edit profile: %s", profile_name)
         edit_btn_for_profile_with_name_xpath = f"//button[@data-test='sc4snmp:profile-row-edit' and ancestor::tr//td[normalize-space(.)='{profile_name}']]"
         helper.safe_click(driver, edit_btn_for_profile_with_name_xpath)
         time.sleep(1)
@@ -238,20 +241,20 @@ class ProfilesPage:
         return edited_profile_popup_text.text
 
     def get_profile_freq(self, profile_name):
-        logger.info(f"Get profile frequency {profile_name}")
+        logger.info("Get profile frequency %s", profile_name)
         profile_freq_xpath = f"//td[@data-test='sc4snmp:profile-frequency' and ancestor::tr//td[normalize-space(.)='{profile_name}']]"
         profile_freq = driver.find_element(By.XPATH, profile_freq_xpath)
         return profile_freq.text
 
     def expand_profile(self, profile_name):
-        logger.info(f"Clik profile expand button: {profile_name}")
+        logger.info("Clik profile expand button: %s", profile_name)
         profile_expand_btn_xpath = f"//tr[@data-test='sc4snmp:profile-row' and child::td[normalize-space(.)='{profile_name}']]//td[@data-test='expand']"
         profile_expand_btn = driver.find_element(By.XPATH, profile_expand_btn_xpath)
         profile_expand_btn.click()
         time.sleep(1)
 
     def get_profile_varbind(self, profile_name):
-        logger.info(f"Get profile varBind {profile_name}")
+        logger.info("Get profile varBind %s", profile_name)
         profile_mcomponent_xpath = (
             "//td[@data-test='sc4snmp:profile-mib-component-expanded']"
         )
@@ -271,7 +274,7 @@ class ProfilesPage:
         logger.info("remove all profiles")
         profile_delete_btn_xpath = "//button[@data-test='sc4snmp:profile-row-delete']"
         delete_btns = driver.find_elements(By.XPATH, profile_delete_btn_xpath)
-        logger.info(f"Need to remove {len(delete_btns)} items")
+        logger.info("Need to remove %s items", len(delete_btns))
         while len(delete_btns) > 0:
             previous_count = len(delete_btns)
             helper.safe_click(driver, profile_delete_btn_xpath)
@@ -284,4 +287,4 @@ class ProfilesPage:
                 < previous_count
             )
             delete_btns = driver.find_elements(By.XPATH, profile_delete_btn_xpath)
-            logger.info(f" {len(delete_btns)} more items for removal")
+            logger.info(" %s more items for removal", len(delete_btns))

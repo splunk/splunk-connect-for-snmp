@@ -62,9 +62,9 @@ def _load_schedules(match: str) -> List[RedBeatSchedulerEntry]:
         try:
             schedules.append(RedBeatSchedulerEntry.from_key(key, app=app))
         except KeyError:
-            logger.warning(f"Skipping schedule {key}: no definition stored in Redis")
+            logger.warning("Skipping schedule %s: no definition stored in Redis", key)
         except ValueError as e:
-            logger.warning(f"Skipping schedule {key}: invalid JSON ({e})")
+            logger.warning("Skipping schedule %s: invalid JSON (%s)", key, e)
     return schedules
 
 
@@ -83,18 +83,21 @@ class CustomPeriodicTaskManager:
             if periodic_document.task != task:
                 continue
             periodic_document.delete()
-            logger.debug(f"Deleting Schedule {periodic_document.name} {function_name}")
+            logger.debug(
+                "Deleting Schedule %s %s", periodic_document.name, function_name
+            )
 
     def delete_unused_poll_tasks(self, target: str, activeschedules: List[str]):
         periodic_tasks = _get_schedules_by_target(target)
         for periodic_document in periodic_tasks:
             if periodic_document.task != "splunk_connect_for_snmp.snmp.tasks.poll":
                 continue
-            logger.debug(f"Got Schedule: {periodic_document.name}")
+            logger.debug("Got Schedule: %s", periodic_document.name)
             if periodic_document.name not in activeschedules:
                 periodic_document.delete()
                 logger.debug(
-                    f"Deleting Schedule: {periodic_document.name} delete_unused_poll_tasks"
+                    "Deleting Schedule: %s delete_unused_poll_tasks",
+                    periodic_document.name,
                 )
 
     def delete_unused_discovery_tasks(self, active_schedules: List[str]):
@@ -105,7 +108,8 @@ class CustomPeriodicTaskManager:
             ):
                 periodic_document.delete()
                 logger.info(
-                    f"Deleting Schedule: {periodic_document.name} delete_unused_discovery_tasks"
+                    "Deleting Schedule: %s delete_unused_discovery_tasks",
+                    periodic_document.name,
                 )
 
     def did_expiry_time_change(self, new_expiry_time, task_types: List[str]):
@@ -114,8 +118,10 @@ class CustomPeriodicTaskManager:
         if not expiry_times or expiry_times == {new_expiry_time}:
             return False
         logger.debug(
-            f"Expiry times {sorted(expiry_times)} of {task_types} differ from "
-            f"configured {new_expiry_time}, recreating tasks"
+            "Expiry times %s of %s differ from configured %s, recreating tasks",
+            sorted(expiry_times),
+            task_types,
+            new_expiry_time,
         )
         for task_type in task_types:
             self.__delete_all_tasks_of_type(task_type, "did_expiry_time_change")
@@ -181,12 +187,13 @@ class CustomPeriodicTaskManager:
             ]
             if missing_fields:
                 logger.error(
-                    f"Cannot set up a new task {task_name}: no definition "
-                    f"exists for it in Redis, and the task_data provided to "
-                    f"create one is missing {', '.join(missing_fields)}"
+                    "Cannot set up a new task %s: no definition exists for it in Redis, "
+                    "and the task_data provided to create one is missing %s",
+                    task_name,
+                    ", ".join(missing_fields),
                 )
                 return
-            logger.info(f"Setting up a new task: {task_name}")
+            logger.info("Setting up a new task: %s", task_name)
             periodic_document = RedBeatSchedulerEntry(**task_data)
             settings = polling_jitter.JITTER_SETTINGS
             polling_task = task_data.get("task") in (WALK_TASK, POLL_TASK)
@@ -210,8 +217,9 @@ class CustomPeriodicTaskManager:
             except EntryAlreadyExists:
                 creation_conflict = True
                 logger.debug(
-                    f"Another worker created the schedule first. Reloading it "
-                    f"instead of replacing it: task={periodic_document.task}"
+                    "Another worker created the schedule first. Reloading it "
+                    "instead of replacing it: task=%s",
+                    periodic_document.task,
                 )
                 periodic_document = RedBeatSchedulerEntry.from_key(
                     f"redbeat:{task_name}", app=app
@@ -234,9 +242,10 @@ class CustomPeriodicTaskManager:
             # Finding the other loader's first WALK is not an urgent refresh.
             # POLLs keep this protection only for a competing creation attempt.
             logger.debug(
-                f"Keeping the first run at its saved due time while "
-                f"applying the update: task={periodic_document.task} "
-                f"entry_id={periodic_document.entry_id}"
+                "Keeping the first run at its saved due time while applying the update: "
+                "task=%s entry_id=%s",
+                periodic_document.task,
+                periodic_document.entry_id,
             )
             task_data = dict(task_data)
             task_data.pop("run_immediately", None)
@@ -289,13 +298,16 @@ class CustomPeriodicTaskManager:
                 "schedule",
                 "enabled",
             ]
-            update_log = f"Updated task: {task_name}. Updated arguments: "
-            logger.info(f"Updating a task: {task_name}")
+            update_format = "Updated task: %s. Updated arguments: "
+            update_values = [task_name]
+            logger.info("Updating a task: %s", task_name)
             for arg in args_list:
                 if arg in task_data:
-                    update_log += f"{arg}={task_data.get(arg)}  |  "
-                    setattr(periodic_document, arg, task_data.get(arg))
-            logger.info(update_log)
+                    value = task_data.get(arg)
+                    update_format += "%s=%s  |  "
+                    update_values.extend((arg, value))
+                    setattr(periodic_document, arg, value)
+            logger.info(update_format, *update_values)
 
             try:
                 if periodic_document.jitter_fingerprint:
@@ -395,10 +407,14 @@ class CustomPeriodicTaskManager:
         # Ordinary save() can choose a different time for a newly created entry.
         entry.save_with_first_due(due, fingerprint, first_run_kwargs=first_run_kwargs)
         logger.debug(
-            f"Applied polling jitter: schedule={entry.name} interval_seconds={seconds} "
-            f"window_seconds={settings.window_seconds} "
-            f"effective_window_seconds={effective_window_seconds(settings, seconds)} "
-            f"offset_seconds={offset} first_due_utc={due.isoformat()}"
+            "Applied polling jitter: schedule=%s interval_seconds=%s window_seconds=%s "
+            "effective_window_seconds=%s offset_seconds=%s first_due_utc=%s",
+            entry.name,
+            seconds,
+            settings.window_seconds,
+            effective_window_seconds(settings, seconds),
+            offset,
+            due.isoformat(),
         )
 
     def get_chain_of_task_expiries(self, task_types: List[str]) -> Set[int]:

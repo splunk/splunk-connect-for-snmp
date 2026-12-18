@@ -305,7 +305,9 @@ class TestInventoryProcessor(TestCase):
             group_object, "ec2-54-91-99-115.compute-1.amazonaws.com"
         )
         logger.warning.assert_called_with(
-            "Group ec2-54-91-99-115.compute-1.amazonaws.com doesn't exist in the configuration. Treating ec2-54-91-99-115.compute-1.amazonaws.com as a hostname"
+            "Group %s doesn't exist in the configuration. Treating %s as a hostname",
+            group_object["address"],
+            group_object["address"],
         )
         self.assertEqual(inventory_processor.single_hosts, [group_object])
         self.assertEqual(inventory_processor.inventory_records, [])
@@ -316,7 +318,7 @@ class TestInventoryProcessor(TestCase):
         inventory_processor = InventoryProcessor(Mock(), Mock())
         inventory_processor.process_line(source_record)
         logger.warning.assert_called_with(
-            "Record: #54.234.85.76 is commented out. Skipping..."
+            "Record: %s is commented out. Skipping...", source_record["address"]
         )
 
     @mock.patch(

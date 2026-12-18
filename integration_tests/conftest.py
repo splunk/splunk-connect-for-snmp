@@ -43,12 +43,12 @@ def dump_docker_logs(project=None):
             timeout=30,
         )
         if result.returncode == 0:
-            logger.info(f"Docker container status:\n{result.stdout}")
+            logger.info("Docker container status:\n%s", result.stdout)
             for row in result.stdout.splitlines():
                 if not row.strip():
                     continue
                 container = row.split()[0]
-                logger.info(f"Container: {container}")
+                logger.info("Container: %s", container)
                 try:
                     logs = subprocess.run(
                         ["docker", "logs", "--tail", "60", container],
@@ -78,7 +78,7 @@ def dump_kubernetes_logs(namespaces=("sc4snmp",)):
     logger.info("=" * 60)
     try:
         for namespace in namespaces:
-            logger.info(f"Namespace: {namespace}")
+            logger.info("Namespace: %s", namespace)
             result = subprocess.run(
                 [
                     "sudo",
@@ -98,12 +98,12 @@ def dump_kubernetes_logs(namespaces=("sc4snmp",)):
                 timeout=30,
             )
             if result.returncode == 0:
-                logger.info(f"Kubernetes pod status:\n{result.stdout}")
+                logger.info("Kubernetes pod status:\n%s", result.stdout)
                 for row in result.stdout.splitlines():
                     if not row.strip():
                         continue
                     pod = row.split()[0]
-                    logger.info(f"Pod: {pod}")
+                    logger.info("Pod: %s", pod)
                     try:
                         logs = subprocess.run(
                             [

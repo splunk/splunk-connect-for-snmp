@@ -41,7 +41,7 @@ def run(arguments, content=None, timeout=600, env=None):
 
 
 def wait_for_application(target, manifest):
-    logger.info(f"Waiting for an empty isolated application: backend={target['mode']}")
+    logger.info("Waiting for an empty isolated application: backend=%s", target["mode"])
     env = compose_environment(target) if target["mode"] == "docker-compose" else None
     execute = partial(run, timeout=45, env=env)
     deadline = time.monotonic() + 600
@@ -66,10 +66,12 @@ def wait_for_application(target, manifest):
             pass
         time.sleep(1)
     logger.warning(
-        f"Application readiness timed out: workers={snapshot.get('workers')} "
-        f"complete={snapshot.get('worker_replies_complete')} "
-        f"queued={snapshot.get('queued')} unacked={snapshot.get('unacked')}. "
-        "Owned state is retained"
+        "Application readiness timed out: workers=%s complete=%s queued=%s "
+        "unacked=%s. Owned state is retained",
+        snapshot.get("workers"),
+        snapshot.get("worker_replies_complete"),
+        snapshot.get("queued"),
+        snapshot.get("unacked"),
     )
     raise RuntimeError("The isolated application did not become ready and empty")
 
@@ -254,7 +256,7 @@ def prepare(
     directory.chmod(0o700)
     if (directory / "target.json").exists() or (directory / "simulators").exists():
         raise RuntimeError("Use a new jitter run directory")
-    logger.info(f"Preparing an isolated polling environment: backend={mode}")
+    logger.info("Preparing an isolated polling environment: backend=%s", mode)
     manifest = simulators.load_simulators(directory / "simulators", mode)
     target = {
         "mode": mode,
@@ -283,13 +285,14 @@ def prepare(
     wait_for_application(target, manifest)
     write_private(directory / "target.json", json.dumps(target))
     logger.info(
-        f"Isolated polling environment prepared: backend={mode}, "
-        f"devices={len(manifest['devices'])}"
+        "Isolated polling environment prepared: backend=%s, devices=%s",
+        mode,
+        len(manifest["devices"]),
     )
 
 
 def remove_application(target):
-    logger.info(f"Removing disposable test application: backend={target['mode']}")
+    logger.info("Removing disposable test application: backend=%s", target["mode"])
     if target["mode"] == "docker-compose":
         run_compose(target, "down")
     else:

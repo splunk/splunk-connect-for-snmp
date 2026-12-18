@@ -46,7 +46,7 @@ class InventoryPage:
         self._click_submit_button()
 
     def delete_entry_from_list(self, host_ip):
-        logger.info(f"Removing entry from inventory list: {host_ip}")
+        logger.info("Removing entry from inventory list: %s", host_ip)
         delete_btn_for_inventory_with_host_ip_xpath = f"//button[@data-test='sc4snmp:inventory-row-delete' and ancestor::tr//td[normalize-space(.)='{host_ip}']]"
         helper.safe_click(driver, delete_btn_for_inventory_with_host_ip_xpath)
         time.sleep(1)
@@ -76,7 +76,7 @@ class InventoryPage:
         helper.safe_click(driver, confirm_delete_xpath)
 
     def set_community_string(self, community_string, edit=False):
-        logger.info(f"Set community string: {community_string}")
+        logger.info("Set community string: %s", community_string)
         community_input_field_xpath = (
             "//div[@data-test='sc4snmp:form:community-input']//input"
         )
@@ -88,7 +88,7 @@ class InventoryPage:
         community_input_field.send_keys(community_string)
 
     def click_edit_inventory_entry(self, host_ip):
-        logger.info(f"Edit entry from inventory list with: {host_ip}")
+        logger.info("Edit entry from inventory list with: %s", host_ip)
         edit_inventory_entry_btn_xpath = f"//button[@data-test='sc4snmp:inventory-row-edit' and ancestor::tr//td[normalize-space(.)='{host_ip}']]"
         helper.safe_click(driver, edit_inventory_entry_btn_xpath)
 
@@ -146,14 +146,14 @@ class InventoryPage:
             return None
 
     def edit_device_port(self, port):
-        logger.info(f"set/edit inventory device port: {port}")
+        logger.info("set/edit inventory device port: %s", port)
         device_port_field_xpath = "//div[@data-test='sc4snmp:form:port-input']//input"
         port_field = helper.wait_for_visible(driver, device_port_field_xpath)
         helper.clear_input(port_field)
         port_field.send_keys(port)
 
     def select_snmp_version(self, snmp_version):
-        logger.info(f"set device snmp version: {snmp_version}")
+        logger.info("set device snmp version: %s", snmp_version)
         options = {
             "1": "//button[@data-test='sc4snmp:form:version-1']",
             "2c": "//button[@data-test='sc4snmp:form:version-2c']",
@@ -169,15 +169,15 @@ class InventoryPage:
         option.click()
 
     def set_host_or_group_name(self, host_ip, edit=False):
-        logger.info(f"Set host/group item name: {host_ip}")
+        logger.info("Set host/group item name: %s", host_ip)
         self._set_inventory_field("host_group_name", host_ip, edit)
 
     def set_secret(self, secret, edit=False):
-        logger.info(f"set inventory device secret: {secret}")
+        logger.info("set inventory device secret: %s", secret)
         self._set_inventory_field("secret", secret, edit)
 
     def set_security_engine(self, security_engine, edit=False):
-        logger.info(f"set inventory device security engine: {security_engine}")
+        logger.info("set inventory device security engine: %s", security_engine)
         self._set_inventory_field("security_engine", security_engine, edit)
 
     def _set_inventory_field(self, field, value, edit=False):
@@ -192,7 +192,7 @@ class InventoryPage:
         field_input.send_keys(value)
 
     def set_walk_interval(self, walk_interval):
-        logger.info(f"set/edit inventory device walk interval: {walk_interval}")
+        logger.info("set/edit inventory device walk interval: %s", walk_interval)
         sec_engine_field_xpath = (
             "//div[@data-test='sc4snmp:form:walk-interval-input']//input"
         )
@@ -203,7 +203,7 @@ class InventoryPage:
 
     def set_max_oid_to_process(self, max_oid_to_process):
         logger.info(
-            f"set/edit inventory device max OID to process: {max_oid_to_process}"
+            "set/edit inventory device max OID to process: %s", max_oid_to_process
         )
         max_oid_to_process_field_xpath = (
             "//div[@data-test='sc4snmp:form:max-oid-to-process-input']//input"
@@ -216,7 +216,7 @@ class InventoryPage:
         time.sleep(1)
 
     def set_smart_profiles(self, param):
-        logger.info(f"set inventory device smart profiles enabled to: {param}")
+        logger.info("set inventory device smart profiles enabled to: %s", param)
         if param == "true" or param == "false":
             smart_profile_true_xpath = (
                 f"//button[@data-test='sc4snmp:form:smart-profile-{param}']"
@@ -225,11 +225,12 @@ class InventoryPage:
             option.click()
         else:
             logger.error(
-                f"Wrong parameter specified. Expected: true or false, received: {param}"
+                "Wrong parameter specified. Expected: true or false, received: %s",
+                param,
             )
 
     def select_profiles(self, profiles, edit=False):
-        logger.info(f"select profiles: {profiles}")
+        logger.info("select profiles: %s", profiles)
         profiles_input_xpath = (
             "//div[@data-test='sc4snmp:form:profiles-multiselect']"
             "//input[@data-test='textbox']"
@@ -264,39 +265,39 @@ class InventoryPage:
         return field.text
 
     def get_snmp_version_for_entry(self, host):
-        logger.info(f"get {host} inventory -> snmp_version")
+        logger.info("get %s inventory -> snmp_version", host)
         return self._get_inventory_data(host, "snmp_version")
 
     def get_port_for_entry(self, host):
-        logger.info(f"get {host} inventory -> port")
+        logger.info("get %s inventory -> port", host)
         return self._get_inventory_data(host, "port")
 
     def get_community_string_for_entry(self, host):
-        logger.info(f"get {host} inventory -> community_string")
+        logger.info("get %s inventory -> community_string", host)
         return self._get_inventory_data(host, "community_string")
 
     def get_secret_for_entry(self, host):
-        logger.info(f"get {host} inventory -> secret")
+        logger.info("get %s inventory -> secret", host)
         return self._get_inventory_data(host, "secret")
 
     def get_security_engine_for_entry(self, host):
-        logger.info(f"get {host} inventory -> security_engine")
+        logger.info("get %s inventory -> security_engine", host)
         return self._get_inventory_data(host, "security_engine")
 
     def get_walk_interval_for_entry(self, host):
-        logger.info(f"get {host} inventory -> walk_interval")
+        logger.info("get %s inventory -> walk_interval", host)
         return self._get_inventory_data(host, "walk_interval")
 
     def get_max_oid_to_process_for_entry(self, host):
-        logger.info(f"get {host} inventory -> max_oid_to_process")
+        logger.info("get %s inventory -> max_oid_to_process", host)
         return self._get_inventory_data(host, "max_oid_to_process")
 
     def get_profiles_for_entry(self, host):
-        logger.info(f"get {host} inventory -> profiles")
+        logger.info("get %s inventory -> profiles", host)
         return self._get_inventory_data(host, "profiles")
 
     def get_smart_profiles_for_entry(self, host):
-        logger.info(f"get {host} inventory -> smart_profiles")
+        logger.info("get %s inventory -> smart_profiles", host)
         return self._get_inventory_data(host, "smart_profiles")
 
     def clear_inventory(self):
@@ -307,7 +308,7 @@ class InventoryPage:
         delete_btns = driver.find_elements(
             By.XPATH, delete_btn_for_inventory_with_host_ip_xpath
         )
-        logger.info(f"Need to remove {len(delete_btns)} items")
+        logger.info("Need to remove %s items", len(delete_btns))
         while len(delete_btns) > 0:
             previous_count = len(delete_btns)
             helper.safe_click(driver, delete_btn_for_inventory_with_host_ip_xpath)
@@ -324,4 +325,4 @@ class InventoryPage:
             delete_btns = driver.find_elements(
                 By.XPATH, delete_btn_for_inventory_with_host_ip_xpath
             )
-            logger.info(f" {len(delete_btns)} more items for removal")
+            logger.info(" %s more items for removal", len(delete_btns))

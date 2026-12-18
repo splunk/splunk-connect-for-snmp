@@ -31,7 +31,7 @@ class CSVRecordManager:
                     reader = csv.DictReader(f)
                     self.rows = list(reader)
         except Exception as e:
-            logger.error(f"Error occurred while reading CSV file: {e}")
+            logger.error("Error occurred while reading CSV file: %s", e)
             raise
 
     def _normalize_row(self, row: dict) -> dict:
@@ -46,7 +46,7 @@ class CSVRecordManager:
                 writer.writeheader()
                 writer.writerows(self.rows)
         except Exception as e:
-            logger.error(f"Error occurred while writing CSV: {e}")
+            logger.error("Error occurred while writing CSV: %s", e)
             raise
 
     def create_rows(self, inputs, delete_flag):
@@ -69,7 +69,7 @@ class CSVRecordManager:
 
             self._write_to_csv()
         except Exception as e:
-            logger.error(f"Error occurred while adding new rows: {e}")
+            logger.error("Error occurred while adding new rows: %s", e)
             raise
 
     def delete_rows_by_key(self, key):
@@ -79,5 +79,5 @@ class CSVRecordManager:
                 row for row in self.rows if row["key"].strip() != str(key).strip()
             ]
         except Exception as e:
-            logger.error(f"Error occurred while deleting row by key: {e}")
+            logger.error("Error occurred while deleting row by key: %s", e)
             raise

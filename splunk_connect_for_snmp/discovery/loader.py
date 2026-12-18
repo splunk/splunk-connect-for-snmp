@@ -62,7 +62,7 @@ def load():
         )
         if expiry_time_changed:
             logger.info(
-                f"Task expiry time was modified, generating new tasks for discovery"
+                "Task expiry time was modified, generating new tasks for discovery"
             )
 
         active_schedules = []
@@ -71,7 +71,7 @@ def load():
             discovery_record = DiscoveryRecord(**value)
             is_ipv6 = check_ipv6(value["network_address"])
             if not is_ipv6 or (is_ipv6 and ipv6_enabled):
-                logger.info(f"Adding the task for {key}")
+                logger.info("Adding the task for %s", key)
                 task_config = autodiscovery_task_definition(
                     discovery_record=discovery_record, app=app
                 )
@@ -79,12 +79,12 @@ def load():
                 active_schedules.append(task_config["name"])
             else:
                 logger.info(
-                    f"Skipping task for the discovery: {key} because IPv6 is disabled."
+                    "Skipping task for the discovery: %s because IPv6 is disabled.", key
                 )
         periodic_obj.delete_unused_discovery_tasks(active_schedules)
         return 0
     except Exception as e:
-        logger.error(f"Error occurred while creating the task: {e}")
+        logger.error("Error occurred while creating the task: %s", e)
         raise
 
 

@@ -41,7 +41,7 @@ CSV_FIELDS = (
 
 
 def wait_for(predicate, description, timeout, interval=0.5):
-    logger.debug(f"Waiting for an integration condition with timeout={timeout}s")
+    logger.debug("Waiting for an integration condition with timeout=%ss", timeout)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = predicate()
@@ -49,7 +49,7 @@ def wait_for(predicate, description, timeout, interval=0.5):
             logger.debug("Integration condition satisfied")
             return result
         time.sleep(min(interval, max(0, deadline - time.monotonic())))
-    logger.warning(f"Integration condition timed out after {timeout}s")
+    logger.warning("Integration condition timed out after %ss", timeout)
     pytest.fail(f"Timed out waiting for {description}", pytrace=False)
 
 
@@ -102,8 +102,9 @@ class LiveJitter:
             "drained"
         ], "The isolated target must start without outstanding work"
         logger.info(
-            f"Isolated polling target ready: backend={self.mode} "
-            f"devices={len(self.devices)}"
+            "Isolated polling target ready: backend=%s devices=%s",
+            self.mode,
+            len(self.devices),
         )
 
     def command_environment(self):
@@ -197,7 +198,7 @@ class LiveJitter:
         close_observer(self.event_process)
         if self.event_reader:
             self.event_reader.join(timeout=5)
-        logger.info(f"Celery event observer stopped: events={len(self.events)}")
+        logger.info("Celery event observer stopped: events=%s", len(self.events))
 
     def snapshot(self):
         if self.observer and not self.stop_observer.is_set():
@@ -222,9 +223,13 @@ class LiveJitter:
     def drained(self):
         state = self.probe("drained")
         logger.debug(
-            f"Published-work accounting: workers={state['workers']} "
-            f"complete={state['worker_replies_complete']} queued={state['queued']} "
-            f"unacked={state['unacked']} unacked_index={state['unacked_index']}"
+            "Published-work accounting: workers=%s complete=%s queued=%s unacked=%s "
+            "unacked_index=%s",
+            state["workers"],
+            state["worker_replies_complete"],
+            state["queued"],
+            state["unacked"],
+            state["unacked_index"],
         )
         return state["drained"]
 
@@ -271,7 +276,7 @@ class LiveJitter:
                     )
                 if not self.stop_observer.is_set():
                     logger.warning(
-                        f"Schedule observer reconnecting: error_type={error_type}"
+                        "Schedule observer reconnecting: error_type=%s", error_type
                     )
                 self.stop_observer.wait(0.2)
 
@@ -289,8 +294,9 @@ class LiveJitter:
                 logger.error("Redis schedule observer did not stop")
                 raise RuntimeError("The Redis schedule observer did not stop")
         logger.info(
-            f"Redis schedule observer stopped: snapshots={len(self.observations)} "
-            f"gaps={len(self.observer_gaps)}"
+            "Redis schedule observer stopped: snapshots=%s gaps=%s",
+            len(self.observations),
+            len(self.observer_gaps),
         )
 
     def inventory(self, profiles="jitter_short", interval=1800, **overrides):
@@ -345,9 +351,14 @@ class LiveJitter:
                     "in the supplied target"
                 )
         logger.info(
-            f"Applying polling configuration: backend={self.mode} rows={len(rows)} "
-            f"profiles={len(profiles)} enabled={enabled} window_seconds={window} "
-            f"mongo_source={from_mongo}"
+            "Applying polling configuration: backend=%s rows=%s profiles=%s "
+            "enabled=%s window_seconds=%s mongo_source=%s",
+            self.mode,
+            len(rows),
+            len(profiles),
+            enabled,
+            window,
+            from_mongo,
         )
         # Keep shipped mandatory/base frequencies out of this controlled cohort.
         profiles = {
@@ -366,7 +377,7 @@ class LiveJitter:
         self.changed = True
         self.start_events()
         for inventory_rows in inventories:
-            logger.debug(f"Applying inventory phase: rows={len(inventory_rows)}")
+            logger.debug("Applying inventory phase: rows=%s", len(inventory_rows))
             started = time.time()
             stream = io.StringIO()
             writer = csv.DictWriter(stream, CSV_FIELDS, lineterminator="\n")
@@ -493,8 +504,9 @@ class LiveJitter:
 
     def load_inventory(self, concurrent=1):
         logger.info(
-            f"Starting explicit inventory reload: backend={self.mode} "
-            f"concurrent_jobs={concurrent}"
+            "Starting explicit inventory reload: backend=%s concurrent_jobs=%s",
+            self.mode,
+            concurrent,
         )
         started = time.time()
         self.start_events()
@@ -563,7 +575,7 @@ class LiveJitter:
 
     def restart(self, component):
         assert component in ("scheduler", "worker-poller", "worker-sender")
-        logger.info(f"Restarting polling component: component={component}")
+        logger.info("Restarting polling component: component=%s", component)
         if component == "worker-sender":
             self.stop_events()
         restart_sc4snmp_component(
@@ -584,7 +596,7 @@ class LiveJitter:
             env=self.command_environment(),
             restart_only=True,
         )
-        logger.info(f"Polling component restarted: component={component}")
+        logger.info("Polling component restarted: component=%s", component)
 
 
 def short_profiles():

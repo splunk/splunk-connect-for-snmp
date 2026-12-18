@@ -95,8 +95,9 @@ class MibIndexResponseValidator:
             or response_encoding != self._parsed_encoding
         ):
             logger.debug(
-                f"Parsing MIB index response content_length={len(response_content)} "
-                f"encoding={response_encoding}"
+                "Parsing MIB index response content_length=%s encoding=%s",
+                len(response_content),
+                response_encoding,
             )
             parsed_result = MibIndexResponseValidator.parse_mib_index(response.text)
             self._parsed_content = response_content
@@ -105,9 +106,11 @@ class MibIndexResponseValidator:
             parsed_now = True
 
         logger.debug(
-            f"MIB index parse result ready parsed_now={parsed_now} "
-            f"valid_mappings={len(parsed_result[0])} "
-            f"malformed_rows={parsed_result[1]}"
+            "MIB index parse result ready parsed_now=%s valid_mappings=%s "
+            "malformed_rows=%s",
+            parsed_now,
+            len(parsed_result[0]),
+            parsed_result[1],
         )
 
         return parsed_result
@@ -135,9 +138,10 @@ class MibIndexResponseValidator:
         parsed_map, malformed_rows = self.parse_response(response)
         if not parsed_map:
             logger.error(
-                f"Live MIB index response rejected before caching "
-                f"status={response.status_code} valid_mappings=0 "
-                f"malformed_rows={malformed_rows}"
+                "Live MIB index response rejected before caching "
+                "status=%s valid_mappings=0 malformed_rows=%s",
+                response.status_code,
+                malformed_rows,
             )
             raise RequestException(
                 "MIB index contains no valid mappings "

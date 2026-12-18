@@ -2119,8 +2119,10 @@ def run_retried_single_search(
             return result_count, metric_count
         if attempt < retries:
             logger.info(
-                f"Attempt {attempt + 1}/{retries + 1}: no results. "
-                f"Waiting {wait}s..."
+                "Attempt %s/%s: no results. Waiting %ss...",
+                attempt + 1,
+                retries + 1,
+                wait,
             )
             time.sleep(wait)
     return 0, 0

@@ -101,7 +101,10 @@ def inventory_setup_poller(work):
             )
         except Exception as e:
             logger.warning(
-                f"Profile {conditional_profile_name} for {address} couldn't be processed: {e}"
+                "Profile %s for %s couldn't be processed: %s",
+                conditional_profile_name,
+                address,
+                e,
             )
             continue
         mongo_db.profiles.replace_one(
@@ -110,7 +113,7 @@ def inventory_setup_poller(work):
         add_profile_to_assigned_list(
             assigned_profiles, profile_body["frequency"], mongo_profile_tag
         )
-    logger.debug(f"Profiles Assigned for host {address}: {assigned_profiles}")
+    logger.debug("Profiles Assigned for host %s: %s", address, assigned_profiles)
     active_schedules: list[str] = []
     # Profiles with the same frequency share one POLL entry and one offset.
     for period in assigned_profiles:
@@ -165,8 +168,8 @@ def assign_profiles(ir, profiles, target):
     computed_profiles = []
     assign_smart_profiles(assigned_profiles, ir, profiles, target)
 
-    logger.debug(f"ir.profiles {ir.profiles}")
-    logger.debug(f"profiles {profiles}")
+    logger.debug("ir.profiles %s", ir.profiles)
+    logger.debug("profiles %s", profiles)
     check_profiles_type(address, assigned_profiles, computed_profiles, ir, profiles)
 
     mandatory_profiles = [
@@ -189,24 +192,31 @@ def check_profiles_type(address, assigned_profiles, computed_profiles, ir, profi
             if "condition" in profile:
                 if profile["condition"].get("type") == "walk":
                     logger.info(
-                        f"profile {profile_name} is a walk profile, it cannot be used as a static profile"
+                        "profile %s is a walk profile, it cannot be used as a "
+                        "static profile",
+                        profile_name,
                     )
                     continue
                 logger.info(
-                    f"profile {profile_name} is a smart profile, it does not need to be configured as a static one"
+                    "profile %s is a smart profile, it does not need to be "
+                    "configured as a static one",
+                    profile_name,
                 )
             elif "conditions" in profile:
                 computed_profiles.append({profile_name: profile})
                 continue
             if "frequency" not in profile:
-                logger.warning(f"profile {profile_name} does not have frequency")
+                logger.warning("profile %s does not have frequency", profile_name)
                 continue
             add_profile_to_assigned_list(
                 assigned_profiles, profile["frequency"], profile_name
             )
         else:
             logger.warning(
-                f"profile {profile_name} was assigned for the host: {address}, no such profile in the config"
+                "profile %s was assigned for the host: %s, no such profile in the "
+                "config",
+                profile_name,
+                address,
             )
 
 
@@ -219,13 +229,13 @@ def assign_smart_profiles(assigned_profiles, ir, profiles, target):
 
             # skip this profile it is static
             if profile["condition"]["type"] == "base" and POLL_BASE_PROFILES:
-                logger.debug(f"Adding base profile {profile_name}")
+                logger.debug("Adding base profile %s", profile_name)
                 add_profile_to_assigned_list(
                     assigned_profiles, profile["frequency"], profile_name
                 )
 
             elif profile["condition"]["type"] == "field":
-                logger.debug(f"profile is a field condition {profile_name}")
+                logger.debug("profile is a field condition %s", profile_name)
                 assign_field_smart_profile(
                     assigned_profiles, profile, profile_name, target
                 )
@@ -240,7 +250,7 @@ def assign_field_smart_profile(assigned_profiles, profile, profile_name, target)
             for pattern in profile["condition"]["patterns"]:
                 result = re.search(pattern, cs["value"])
                 if result:
-                    logger.debug(f"Adding smart profile {profile_name}")
+                    logger.debug("Adding smart profile %s", profile_name)
                     add_profile_to_assigned_list(
                         assigned_profiles,
                         profile["frequency"],
@@ -249,21 +259,21 @@ def assign_field_smart_profile(assigned_profiles, profile, profile_name, target)
 
 
 def is_smart_profile_valid(profile_name, profile):
-    logger.debug(f"Checking match for {profile_name} {profile}")
+    logger.debug("Checking match for %s %s", profile_name, profile)
     # Skip this profile its disabled
     if human_bool(profile.get("disabled", False), default=False):
-        logger.debug(f"Skipping disabled profile {profile_name}")
+        logger.debug("Skipping disabled profile %s", profile_name)
         return False
 
     if "frequency" not in profile:
-        logger.info(f"Profile {profile_name} has no frequency")
+        logger.info("Profile %s has no frequency", profile_name)
         return False
 
     if "condition" not in profile:
         return False
 
     if "type" not in profile["condition"]:
-        logger.warning(f"Profile {profile_name} condition has no type")
+        logger.warning("Profile %s condition has no type", profile_name)
         return False
 
     if profile["condition"]["type"] not in ("base", "field"):
@@ -271,20 +281,20 @@ def is_smart_profile_valid(profile_name, profile):
         return False
 
     if profile["condition"]["type"] == "field" and "field" not in profile["condition"]:
-        logger.warning(f"Profile {profile_name} condition has no field")
+        logger.warning("Profile %s condition has no field", profile_name)
         return False
 
     if (
         profile["condition"]["type"] == "field"
         and "patterns" not in profile["condition"]
     ):
-        logger.warning(f"Profile {profile_name} condition has no patterns")
+        logger.warning("Profile %s condition has no patterns", profile_name)
         return False
 
     if profile["condition"]["type"] == "field" and not isinstance(
         profile["condition"]["patterns"], typing.List
     ):
-        logger.warning(f"Patterns for profile {profile_name} must be a list")
+        logger.warning("Patterns for profile %s must be a list", profile_name)
         return False
     return True
 

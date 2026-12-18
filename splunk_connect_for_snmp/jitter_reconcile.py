@@ -95,11 +95,14 @@ def apply_entry_policy(entry):
             due = first_due(baseline, offset)
 
     logger.debug(
-        f"Calculated following polling timing: schedule={entry.name} "
-        f"enabled={settings.enabled} window_seconds={settings.window_seconds} "
-        f"effective_window_seconds={effective_window_seconds(settings, int(interval.total_seconds()))} "
-        f"offset_seconds={offset} "
-        f"due_utc={due.isoformat() if due else 'unchanged'}"
+        "Calculated following polling timing: schedule=%s enabled=%s window_seconds=%s "
+        "effective_window_seconds=%s offset_seconds=%s due_utc=%s",
+        entry.name,
+        settings.enabled,
+        settings.window_seconds,
+        effective_window_seconds(settings, int(interval.total_seconds())),
+        offset,
+        due.isoformat() if due else "unchanged",
     )
     # Remove the marker on disable so later reservations keep normal intervals.
     return due, requested_fingerprint

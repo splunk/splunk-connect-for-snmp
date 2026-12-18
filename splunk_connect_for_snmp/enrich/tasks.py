@@ -64,10 +64,10 @@ def check_restart(current_target, result, targets_collection, address):
                 {"address": address}, {"$set": {"sysUpTime": state}}, upsert=True
             )
 
-            logger.debug(f"current target = {current_target}")
+            logger.debug("current target = %s", current_target)
             if "sysUpTime" in current_target:
                 old_value = current_target["sysUpTime"]["value"]
-                logger.debug(f"new_value = {new_value}  old_value = {old_value}")
+                logger.debug("new_value = %s  old_value = %s", new_value, old_value)
                 if int(new_value) < int(old_value):
                     trigger_walk_after_restart(address)
 
@@ -78,17 +78,20 @@ def trigger_walk_after_restart(address):
         periodic_obj = customtaskmanager.CustomPeriodicTaskManager()
         if not periodic_obj.walk_task_exists(address):
             logger.warning(
-                f"Detected restart of {address}, but its walk schedule "
-                f"{walk_task_name} is missing, so no walk was triggered. "
-                f"It is recreated the next time the inventory job runs."
+                "Detected restart of %s, but its walk schedule "
+                "%s is missing, so no walk was triggered. "
+                "It is recreated the next time the inventory job runs.",
+                address,
+                walk_task_name,
             )
             return
-        logger.info(f"Detected restart of {address}, triggering walk")
+        logger.info("Detected restart of %s, triggering walk", address)
         periodic_obj.manage_task(name=walk_task_name, run_immediately=True)
     except Exception:
         logger.exception(
-            f"Detected restart of {address}, but triggering walk "
-            f"{walk_task_name} failed"
+            "Detected restart of %s, but triggering walk %s failed",
+            address,
+            walk_task_name,
         )
 
 
@@ -111,7 +114,7 @@ def enrich(self, result):
     current_target = get_current_target(address, targets_collection)
 
     check_restart(current_target, result["result"], targets_collection, address)
-    logger.info(f"After check_restart for {address}")
+    logger.info("After check_restart for %s", address)
     # First write back to DB new/changed data
 
     is_any_address_in_attributes_collection = attributes_collection.find_one(
@@ -186,10 +189,10 @@ def get_current_target(address, targets_collection):
         {"address": address}, {"target": True, "sysUpTime": True}
     )
     if current_target is None:
-        logger.info(f"First time for {address}")
+        logger.info("First time for %s", address)
         current_target = {"address": address}
     else:
-        logger.info(f"Not first time for {address}")
+        logger.info("Not first time for %s", address)
     return current_target
 
 
@@ -202,9 +205,11 @@ def bulk_write_attributes(attributes_bulk_write_operations, attributes_collectio
         )
         end = time.time()
         logger.debug(
-            f"ELAPSED TIME OF BULK: {end - start} for {len(attributes_bulk_write_operations)} operations"
+            "ELAPSED TIME OF BULK: %s for %s operations",
+            end - start,
+            len(attributes_bulk_write_operations),
         )
-        logger.debug(f"result api: {bulk_result.bulk_api_result}")
+        logger.debug("result api: %s", bulk_result.bulk_api_result)
 
 
 def update_collections(

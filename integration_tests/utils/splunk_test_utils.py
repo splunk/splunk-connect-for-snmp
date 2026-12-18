@@ -96,10 +96,12 @@ def splunk_single_search(service, search, timeout=300, max_retries=5):
         job = None
         try:
             # Create search job
-            logger.info(f"Creating search job (attempt {tried + 1}/{max_retries + 1})")
+            logger.info(
+                "Creating search job (attempt %s/%s)", tried + 1, max_retries + 1
+            )
             job = service.jobs.create(search, **kwargs_normal_search)
             job_id = job.sid
-            logger.debug(f"Job SID: {job_id}")
+            logger.debug("Job SID: %s", job_id)
 
             # Wait for job to be ready with timeout
             start_time = time.time()
@@ -109,7 +111,7 @@ def splunk_single_search(service, search, timeout=300, max_retries=5):
                     raise TimeoutError(f"Job {job_id} not ready after {timeout}s")
                 time.sleep(1)  # Fixed: was busy-waiting, now has sleep
 
-            logger.debug(f"Job {job_id} is ready")
+            logger.debug("Job %s is ready", job_id)
 
             # Poll for job completion
             start_time = time.time()
@@ -132,9 +134,13 @@ def splunk_single_search(service, search, timeout=300, max_retries=5):
                 }
 
                 logger.debug(
-                    f"Job {job_id} stats - Done: {stats['isDone']}, "
-                    f"Progress: {stats['doneProgress']:.1f}%, "
-                    f"Results: {stats['resultCount']}, Events: {stats['eventCount']}"
+                    "Job %s stats - Done: %s, Progress: %.1f%%, Results: %s, "
+                    "Events: %s",
+                    job_id,
+                    stats["isDone"],
+                    stats["doneProgress"],
+                    stats["resultCount"],
+                    stats["eventCount"],
                 )
 
                 # Check if job is complete (isDone should be "1" or similar truthy value)
@@ -143,7 +149,9 @@ def splunk_single_search(service, search, timeout=300, max_retries=5):
                     event_count = stats["eventCount"]
 
                     logger.info(
-                        f"Search completed: {result_count} results, {event_count} events"
+                        "Search completed: %s results, %s events",
+                        result_count,
+                        event_count,
                     )
 
                     # Success - return results
@@ -153,23 +161,25 @@ def splunk_single_search(service, search, timeout=300, max_retries=5):
                 time.sleep(2)
 
         except TimeoutError as e:
-            logger.warning(f"Timeout on attempt {tried + 1}/{max_retries + 1}: {e}")
+            logger.warning(
+                "Timeout on attempt %s/%s: %s", tried + 1, max_retries + 1, e
+            )
             tried += 1
             if tried <= max_retries:
-                logger.info(f"Retrying in 5s...")
+                logger.info("Retrying in 5s...")
                 time.sleep(5)
             else:
-                logger.error(f"Max retries reached after timeout. Search: {search}")
+                logger.error("Max retries reached after timeout. Search: %s", search)
                 return 0, 0
 
         except Exception as e:
-            logger.error(f"Search error on attempt {tried + 1}: {e}", exc_info=True)
+            logger.error("Search error on attempt %s: %s", tried + 1, e, exc_info=True)
             tried += 1
             if tried <= max_retries:
-                logger.info(f"Retrying in 5s...")
+                logger.info("Retrying in 5s...")
                 time.sleep(5)
             else:
-                logger.error(f"Max retries reached. Search: {search}")
+                logger.error("Max retries reached. Search: %s", search)
                 return 0, 0
 
         finally:
@@ -178,9 +188,9 @@ def splunk_single_search(service, search, timeout=300, max_retries=5):
                 try:
                     job.cancel()
                 except Exception as cleanup_error:
-                    logger.debug(f"Error canceling job: {cleanup_error}")
+                    logger.debug("Error canceling job: %s", cleanup_error)
 
-    logger.error(f"Search failed after {max_retries + 1} attempts")
+    logger.error("Search failed after %s attempts", max_retries + 1)
     return 0, 0
 
 
@@ -272,7 +282,7 @@ def l_pad_string(s):
         return result
 
     except Exception as e:
-        logger.error(f" l_pad_string failed → {e}", exc_info=True)
+        logger.error(" l_pad_string failed → %s", e, exc_info=True)
         raise
 
 
@@ -287,7 +297,7 @@ def yaml_escape_list(*l):
         return ret
 
     except Exception as e:
-        logger.error(f" yaml_escape_list failed → {e}", exc_info=True)
+        logger.error(" yaml_escape_list failed → %s", e, exc_info=True)
         raise
 
 
@@ -303,7 +313,7 @@ def update_inventory_compose(records):
 
         for r in records:
             if not isinstance(r, str):
-                logger.warning(f"Skipping invalid record: {r}")
+                logger.warning("Skipping invalid record: %s", r)
                 continue
 
             result += r + "\n"
@@ -311,13 +321,13 @@ def update_inventory_compose(records):
         with open(INVENTORY_FILE, "w") as fp:
             fp.write(result)
 
-        logger.info(f"Inventory updated: {INVENTORY_FILE}")
+        logger.info("Inventory updated: %s", INVENTORY_FILE)
 
     except FileNotFoundError:
-        logger.error(f"Inventory file path not found: {INVENTORY_FILE}", exc_info=True)
+        logger.error("Inventory file path not found: %s", INVENTORY_FILE, exc_info=True)
         raise
     except Exception as e:
-        logger.error(f"update_inventory_compose failed → {e}", exc_info=True)
+        logger.error("update_inventory_compose failed → %s", e, exc_info=True)
         raise
 
 
@@ -343,11 +353,11 @@ def update_profiles_compose(profiles):
 
     except FileNotFoundError:
         logger.error(
-            f"scheduler-config.yaml not found: {SCHEDULER_CONFIG}", exc_info=True
+            "scheduler-config.yaml not found: %s", SCHEDULER_CONFIG, exc_info=True
         )
         raise
     except Exception as e:
-        logger.error(f"update_profiles_compose failed → {e}", exc_info=True)
+        logger.error("update_profiles_compose failed → %s", e, exc_info=True)
         raise
 
 
@@ -373,11 +383,11 @@ def update_groups_compose(groups):
 
     except FileNotFoundError:
         logger.error(
-            f"scheduler-config.yaml not found: {SCHEDULER_CONFIG}", exc_info=True
+            "scheduler-config.yaml not found: %s", SCHEDULER_CONFIG, exc_info=True
         )
         raise
     except Exception as e:
-        logger.error(f"update_groups_compose failed → {e}", exc_info=True)
+        logger.error("update_groups_compose failed → %s", e, exc_info=True)
         raise
 
 
@@ -388,7 +398,7 @@ def upgrade_env_compose(variable, new_value, env_path=None):
         if not variable:
             raise ValueError("Variable name cannot be empty")
 
-        logger.info(f"Updating ENV → {variable}")
+        logger.info("Updating ENV → %s", variable)
 
         lines = []
         found = False
@@ -408,10 +418,12 @@ def upgrade_env_compose(variable, new_value, env_path=None):
         with open(env_path, "w") as f:
             f.writelines(lines)
 
-        logger.info(f" ENV updated: {variable}")
+        logger.info(" ENV updated: %s", variable)
 
     except Exception as e:
-        logger.error(f" upgrade_env_compose failed → {variable} → {e}", exc_info=True)
+        logger.error(
+            " upgrade_env_compose failed → %s → %s", variable, e, exc_info=True
+        )
         raise
 
 
@@ -479,7 +491,7 @@ def _wait_for_docker_container_running(container_name, timeout=120):
             return
         time.sleep(1)
     logger.warning(
-        f"Container {container_name} did not become running within {timeout}s"
+        "Container %s did not become running within %ss", container_name, timeout
     )
 
 
@@ -509,7 +521,7 @@ def configure_local_mibs_compose():
         check=True,
     )
 
-    logger.info(f"Local MIBs copied to {local_mibs_dir}")
+    logger.info("Local MIBs copied to %s", local_mibs_dir)
 
     os.system(
         f"sudo docker compose -f {compose_dir}/docker-compose.yaml "
@@ -538,7 +550,7 @@ def fetch_mib_index_compose():
         check=False,
     )
     if result.returncode != 0:
-        logger.error(f"Failed to fetch mibserver index: {result.stderr}")
+        logger.error("Failed to fetch mibserver index: %s", result.stderr)
     return result.stdout
 
 
@@ -589,7 +601,7 @@ def update_file_microk8s(entries, fieldname):
             fp.write(result)
 
     except Exception as e:
-        logger.error(f"[ERROR] Failed to update file '{fieldname}': {e}")
+        logger.error("[ERROR] Failed to update file '%s': %s", fieldname, e)
         raise
 
 
@@ -610,7 +622,7 @@ def update_profiles_microk8s(profiles):
                     line = fp2.readline()
 
     except Exception as e:
-        logger.info(f"[ERROR] Failed to update profiles: {e}")
+        logger.info("[ERROR] Failed to update profiles: %s", e)
         raise
 
 
@@ -630,7 +642,7 @@ def update_groups_microk8s(groups):
                     line = fp2.readline()
 
     except Exception as e:
-        logger.info(f"[ERROR] Failed to update groups: {e}")
+        logger.info("[ERROR] Failed to update groups: %s", e)
         raise
 
 
@@ -647,7 +659,7 @@ def upgrade_helm_microk8s(yaml_files):
         )
 
     except Exception as e:
-        logger.info(f"[ERROR] Helm upgrade failed: {e}")
+        logger.info("[ERROR] Helm upgrade failed: %s", e)
         raise
 
 
@@ -685,7 +697,7 @@ def rebuild_stack_preserve_mongo_microk8s():
         )
 
     except Exception as e:
-        logger.info(f"[ERROR] Rebuild simulation failed: {e}")
+        logger.info("[ERROR] Rebuild simulation failed: %s", e)
         raise
 
 
@@ -742,7 +754,7 @@ def configure_local_mibs_microk8s(host_path=LOCAL_MIBS_HOST_PATH_MICROK8S):
         shutil.copy(mib_file, dest)
 
     os.system(f"chmod -R a+rX {host_path}")
-    logger.info(f"Local MIBs copied to {vendor_dir}")
+    logger.info("Local MIBs copied to %s", vendor_dir)
 
     with open("local_mibs.yaml", "w") as fp:
         fp.write(local_mibs_template_microk8s.format(path=host_path))
@@ -781,7 +793,7 @@ def fetch_mib_index_microk8s():
         check=False,
     )
     if result.returncode != 0:
-        logger.error(f"Failed to fetch mibserver index: {result.stderr}")
+        logger.error("Failed to fetch mibserver index: %s", result.stderr)
     return result.stdout
 
 
@@ -1023,7 +1035,7 @@ def wait_for_trap_receiver_ready(
     )
     # The UDP socket is bound shortly after the startup log, once the event loop runs.
     time.sleep(settle_seconds)
-    logger.info(f"Trap receiver ready after {time.monotonic() - started:.1f}s")
+    logger.info("Trap receiver ready after %.1fs", time.monotonic() - started)
 
 
 def _celery_worker_is_ready(logs):
@@ -1197,7 +1209,7 @@ def mib_index_refresh_test_environment(deployment, worker_type, helm_value_files
 
         restart_worker_for_mib_index_refresh(deployment, worker_type)
         logger.info(
-            f"Prepared {worker_type} MIB-index refresh test at {local_mibs_dir}"
+            "Prepared %s MIB-index refresh test at %s", worker_type, local_mibs_dir
         )
         yield local_mibs_dir
     except BaseException as exc:
@@ -1228,8 +1240,10 @@ def mib_index_refresh_test_environment(deployment, worker_type, helm_value_files
                 cleanup_succeeded = True
             except Exception:
                 logger.exception(
-                    f"Failed to restore the {worker_type} MIB-index test environment; "
-                    f"temporary files remain at {test_root}"
+                    "Failed to restore the %s MIB-index test environment; temporary "
+                    "files remain at %s",
+                    worker_type,
+                    test_root,
                 )
                 if body_error is None:
                     raise
@@ -1247,7 +1261,7 @@ def install_mib_index_refresh_test_mib(deployment, local_mibs_dir):
 
     _restart_mib_refresh_mibserver(deployment)
     _wait_for_mib_refresh_index_row(deployment, expected_present=True)
-    logger.info(f"Compiled {MIB_INDEX_REFRESH_ROW} from {vendor_dir}")
+    logger.info("Compiled %s from %s", MIB_INDEX_REFRESH_ROW, vendor_dir)
 
 
 # if __name__ == "__main__":

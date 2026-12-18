@@ -123,12 +123,13 @@ class InventoryProcessor:
         else:
             try:
                 with open(INVENTORY_PATH, encoding="utf-8") as csv_file:
-                    logger.info(f"Loading inventory from {INVENTORY_PATH}")
+                    logger.info("Loading inventory from %s", INVENTORY_PATH)
                     ir_reader = list(DictReader(csv_file))
 
             except IsADirectoryError:
                 logger.error(
-                    f"Inventory file {INVENTORY_PATH} not correctly created in the deployment.",
+                    "Inventory file %s not correctly created in the deployment.",
+                    INVENTORY_PATH,
                     exc_info=True,
                 )
                 return [], {}
@@ -144,7 +145,7 @@ class InventoryProcessor:
                 self.inventory_records.append(source_record)
             else:
                 logger.warning(
-                    f"Record: {host} has been already configured in group. Skipping..."
+                    "Record: %s has been already configured in group. Skipping...", host
                 )
         return self.inventory_records, self.inventory_group_port_mapping
 
@@ -152,7 +153,7 @@ class InventoryProcessor:
         address = source_record["address"]
         # Inventory record is commented out
         if address.startswith("#"):
-            logger.warning(f"Record: {address} is commented out. Skipping...")
+            logger.warning("Record: %s is commented out. Skipping...", address)
         # Address is an IP address
         elif address[0].isdigit():
             self.single_hosts.append(source_record)
@@ -175,7 +176,8 @@ class InventoryProcessor:
                         host_group_object[key] = group_object[key]
                     else:
                         logger.warning(
-                            f"Key {key} is not allowed to be changed from the group level"
+                            "Key %s is not allowed to be changed from the group level",
+                            key,
                         )
                 address = str(group_object["address"])
                 port = group_object.get("port")
@@ -185,7 +187,10 @@ class InventoryProcessor:
                 self.inventory_records.append(host_group_object)
         else:
             logger.warning(
-                f"Group {group_name} doesn't exist in the configuration. Treating {group_name} as a hostname"
+                "Group %s doesn't exist in the configuration. Treating %s as a "
+                "hostname",
+                group_name,
+                group_name,
             )
             self.single_hosts.append(source_object)
 
@@ -203,7 +208,7 @@ class InventoryRecordManager:
         self.inventory_collection.delete_one({"address": address, "port": port})
         self.targets_collection.delete_many({"address": target})
         self.attributes_collection.delete_many({"address": target})
-        logger.info(f"Deleting record: {target}")
+        logger.info("Deleting record: %s", target)
 
     def update(
         self, inventory_record, new_source_record, runtime_profiles, expiry_time_changed
@@ -271,30 +276,32 @@ class InventoryRecordManager:
 
         should_schedule_walk = True
         if new_record:
-            logger.info(f"New Record {inventory_record} {status.upserted_id}")
+            logger.info("New Record %s %s", inventory_record, status.upserted_id)
             if mark_first_walk_pending and not initial_registration:
                 # If the other loader saved the WALK, keep its accepted deadline.
                 should_schedule_walk = (
                     not self.periodic_object_collection.walk_task_exists(target)
                 )
                 if not should_schedule_walk:
-                    logger.debug(f"Preserving existing first WALK for {target}")
+                    logger.debug("Preserving existing first WALK for %s", target)
         elif changed_record:
-            logger.info(f"Modified Record {inventory_record}")
+            logger.info("Modified Record %s", inventory_record)
             if initial_registration:
                 logger.debug(
-                    f"Inventory changed while first-WALK intent remains for {target}"
+                    "Inventory changed while first-WALK intent remains for %s", target
                 )
         else:
-            logger.info(f"Unchanged Record {inventory_record}")
+            logger.info("Unchanged Record %s", inventory_record)
             if expiry_time_changed:
                 logger.info(
-                    f"Task expiry time was modified, generating new tasks for record {inventory_record}"
+                    "Task expiry time was modified, generating new tasks for record %s",
+                    inventory_record,
                 )
             elif not self.periodic_object_collection.walk_task_exists(target):
                 logger.info(
-                    f"Walk task for {target} is missing from the scheduler "
-                    f"(e.g. Redis/RedBeat was reset); re-registering it"
+                    "Walk task for %s is missing from the scheduler (e.g. "
+                    "Redis/RedBeat was reset); re-registering it",
+                    target,
                 )
             else:
                 should_schedule_walk = False
@@ -318,7 +325,7 @@ class InventoryRecordManager:
                 clear_pending,
             )
             if not new_record and cleared.modified_count:
-                logger.debug(f"Cleared pending first-WALK intent for {target}")
+                logger.debug("Cleared pending first-WALK intent for %s", target)
         elif not use_initial_jitter and should_schedule_walk and not new_record:
             # A successful ordinary WALK can finish registration after a settings change.
             self.inventory_collection.update_one(pending_query, clear_pending)

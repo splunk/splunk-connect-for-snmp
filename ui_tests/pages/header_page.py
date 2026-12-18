@@ -23,7 +23,7 @@ class HeaderPage:
         self._switch_to_page("inventory")
 
     def _switch_to_page(self, page_name):
-        logger.info(f"Switching to {page_name} tab")
+        logger.info("Switching to %s tab", page_name)
         page_button_xpath = {
             "profiles": "//button[@data-test='sc4snmp:profiles-tab']",
             "groups": "//button[@data-test='sc4snmp:groups-tab']",
@@ -68,7 +68,7 @@ class HeaderPage:
         text = popup_txt_element.text
         matches = re.search(r"\d+", text)
         number = int(matches.group())
-        logger.info(f"Extracted number: {number}")
+        logger.info("Extracted number: %s", number)
         time.sleep(3)
         return number
 

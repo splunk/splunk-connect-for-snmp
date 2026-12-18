@@ -197,22 +197,24 @@ def do_send(data, destination_url, self):
                 timeout=60,
             )
         except ConnectionError:
-            logger.warning(f"Unable to communicate with {destination_url} endpoint")
+            logger.warning("Unable to communicate with %s endpoint", destination_url)
             self.retry(countdown=30)
             raise
         # 200 is good
         if response.status_code in (200, 202):
-            logger.debug(f"Response code is {response.status_code} {response.text}")
+            logger.debug("Response code is %s %s", response.status_code, response.text)
         # These errors can't be retried
         elif response.status_code in (403, 401, 400):
-            logger.error(f"Response code is {response.status_code} {response.text}")
+            logger.error("Response code is %s %s", response.status_code, response.text)
         # These can be but are not exceptions so we will setup retry ourself
         elif response.status_code in (500, 503):
-            logger.warning(f"Response code is {response.status_code} {response.text}")
+            logger.warning(
+                "Response code is %s %s", response.status_code, response.text
+            )
             self.retry(countdown=5)
         # Any other response code is undocumented we have to treat this as fatal
         else:
-            logger.error(f"Response code is {response.status_code} {response.text}")
+            logger.error("Response code is %s %s", response.status_code, response.text)
 
 
 def value_as_best(value) -> Union[str, float]:

@@ -45,11 +45,13 @@ class VarBindContainer:
         """
         mapping_key = varbind.mapping_key()
         if mapping_key in self.map:
-            logger.debug(f"Element {mapping_key} already in the varbind container")
+            logger.debug("Element %s already in the varbind container", mapping_key)
             return
         if len(varbind.list) > 1 and varbind.list[0] in self.map:
             logger.debug(
-                f"Element {mapping_key} not added as {varbind.list[0]} is already in the varbind container"
+                "Element %s not added as %s is already in the varbind container",
+                mapping_key,
+                varbind.list[0],
             )
             return
         if len(varbind.list) > 2:
@@ -57,7 +59,9 @@ class VarBindContainer:
             mapping_key_for_two = varbind_tmp.mapping_key()
             if mapping_key_for_two in self.map:
                 logger.debug(
-                    f"Element {mapping_key} not added as {mapping_key_for_two} is already in the varbind container"
+                    "Element %s not added as %s is already in the varbind container",
+                    mapping_key,
+                    mapping_key_for_two,
                 )
                 return
         self.map[mapping_key] = varbind
@@ -259,11 +263,14 @@ class Profile:
             merged_profile_names[mapping_key] = result_profiles
 
             logger.debug(
-                f"Profile.add_mappings name={self.name} key={mapping_key} "
-                f"base_profiles={base_profiles} "
-                f"incoming_profiles={incoming_profiles} "
-                f"added_profiles={added_profiles} "
-                f"result_profiles={result_profiles}"
+                "Profile.add_mappings name=%s key=%s base_profiles=%s "
+                "incoming_profiles=%s added_profiles=%s result_profiles=%s",
+                self.name,
+                mapping_key,
+                base_profiles,
+                incoming_profiles,
+                added_profiles,
+                result_profiles,
             )
 
         return {
@@ -330,7 +337,7 @@ class ProfileCollection:
                 and not is_profile_conditional
             ):
                 logger.warning(
-                    f"VarBinds section not present inside the profile {profile_name}"
+                    "VarBinds section not present inside the profile %s", profile_name
                 )
                 return {}
             return self.list_of_profiles.get(profile_name)
@@ -338,11 +345,13 @@ class ProfileCollection:
             if is_profile_conditional:
                 conditional_profile_name = profile_name.split("__")[0]
                 logger.warning(
-                    f"Conditional profile {conditional_profile_name} initialization in progress..."
+                    "Conditional profile %s initialization in progress...",
+                    conditional_profile_name,
                 )
             else:
                 logger.warning(
-                    f"There is either profile: {profile_name} missing from the configuration, or varBinds section not "
-                    f"present inside the profile"
+                    "There is either profile: %s missing from the configuration, "
+                    "or varBinds section not present inside the profile",
+                    profile_name,
                 )
             return {}

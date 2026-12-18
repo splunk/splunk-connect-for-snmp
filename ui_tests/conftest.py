@@ -122,7 +122,7 @@ def get_recent_splunk_logs(url, user, password, minutes=10, limit=5):
         )
         return logs or []
     except Exception as e:
-        logger.error(f"Splunk query failed: {e}", exc_info=True)
+        logger.error("Splunk query failed: %s", e, exc_info=True)
         return []
 
 
@@ -148,7 +148,7 @@ def dump_splunk_workflow_logs(url, user, password, minutes=10, limit=5):
         logger.warning("No Splunk logs found")
     else:
         for i, log in enumerate(logs, 1):
-            logger.info(f"{i}. {log}")
+            logger.info("%s. %s", i, log)
 
     logger.info("=" * 60)
     logger.info("END OF WORKFLOW LOGS")
@@ -170,7 +170,7 @@ def pytest_runtest_makereport(item, call):
     if report.failed:
         logger.warning("!" * 60)
         logger.warning("UI TEST FAILED - DUMPING SPLUNK WORKFLOW LOGS")
-        logger.warning(f"Test: {item.nodeid}")
+        logger.warning("Test: %s", item.nodeid)
         logger.warning("!" * 60)
 
         host = item.config.getoption("--splunk-host", default=None)

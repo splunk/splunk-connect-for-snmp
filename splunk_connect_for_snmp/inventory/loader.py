@@ -120,12 +120,13 @@ def add_groups_and_profiles_from_config_runtime(
             if "profiles" in config_runtime:
                 profiles = config_runtime.get("profiles", {})
                 logger.info(
-                    f"loading {len(profiles.keys())} profiles from runtime profiles config"
+                    "loading %s profiles from runtime profiles config",
+                    len(profiles.keys()),
                 )
                 for key, profile in profiles.items():
                     all_profiles[key] = profile
     except FileNotFoundError:
-        logger.info(f"File: {CONFIG_PATH} not found")
+        logger.info("File: %s not found", CONFIG_PATH)
     groups_list = [{key: value} for key, value in groups.items()]
     if groups_list:
         groups_ui_collection.insert_many(groups_list)
@@ -204,7 +205,7 @@ def load():
     if CONFIG_FROM_MONGO:
         logger.info("Loading inventory from inventory_ui collection")
     else:
-        logger.info(f"Loading inventory from {INVENTORY_PATH}")
+        logger.info("Loading inventory from %s", INVENTORY_PATH)
     inventory_lines, inventory_group_port_mapping = inventory_processor.get_all_hosts()
 
     # Function to delete inventory records that are in groups
@@ -263,7 +264,7 @@ def manage_inventory_records(
             target = transform_address_to_key(
                 new_source_record["address"], new_source_record["port"]
             )
-            logger.exception(f"Exception raised for {target}: {e}")
+            logger.exception("Exception raised for %s: %s", target, e)
     return inventory_errors
 
 

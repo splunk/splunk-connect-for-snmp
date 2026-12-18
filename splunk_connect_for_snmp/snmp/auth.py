@@ -97,7 +97,9 @@ async def get_security_engine_id(logger, rt: RecordType, snmp_engine: SnmpEngine
         security_engine_id = fetch_security_engine_id(
             observer_context, error_indication, rt.address
         )
-        logger.debug(f"securityEngineId={security_engine_id} for device {rt.address}")
+        logger.debug(
+            "securityEngineId=%s for device %s", security_engine_id, rt.address
+        )
         return security_engine_id
     finally:
         snmp_engine.observer.unregister_observer(capture_security_engine_id)
@@ -170,19 +172,24 @@ async def get_auth_v3(logger, rt: RecordType, snmp_engine: SnmpEngine) -> UsmUse
             and not rt.security_engine.isdigit()
         ):
             security_engine_id = OctetString(hexValue=rt.security_engine)
-            logger.debug(f"Security eng from profile {security_engine_id}")
+            logger.debug("Security eng from profile %s", security_engine_id)
         else:
             security_engine_id = await get_security_engine_id(logger, rt, snmp_engine)
-            logger.debug(f"Security eng dynamic {security_engine_id}")
+            logger.debug("Security eng dynamic %s", security_engine_id)
 
         security_name = None
         logger.debug(
-            f"{username},"
-            f"authKey={'*' * len(auth_key) if auth_key is not None else None},"
-            f"privKey={'*' * len(priv_key) if priv_key is not None else None},"
-            f"authProtocol={auth_protocol},privProtocol={priv_protocol},"
-            f"securityEngineId={security_engine_id},securityName={security_name},"
-            f"authKeyType={auth_key_type},privKeyType={priv_key_type}"
+            "%s,authKey=%s,privKey=%s,authProtocol=%s,privProtocol=%s,"
+            "securityEngineId=%s,securityName=%s,authKeyType=%s,privKeyType=%s",
+            username,
+            "*" * len(auth_key) if auth_key is not None else None,
+            "*" * len(priv_key) if priv_key is not None else None,
+            auth_protocol,
+            priv_protocol,
+            security_engine_id,
+            security_name,
+            auth_key_type,
+            priv_key_type,
         )
         return UsmUserData(
             username,
