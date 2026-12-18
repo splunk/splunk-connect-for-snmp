@@ -659,7 +659,7 @@ mongodb:
   replicaInitJob:
     image:
       repository: "alpine/kubectl"
-      tag: "1.37.3"
+      tag: "1.38.0"
     # MongoDB replicas pod initialisation timeout in seconds
     timeout: 600
   image:
