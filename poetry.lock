@@ -1118,7 +1118,7 @@ files = [
 
 [[package]]
 name = "mike"
-version = "2.2.0+zensical-0.1.0"
+version = "2.2.0+zensical-0.1.2"
 description = "Manage multiple versions of your Zensical-powered documentation"
 optional = false
 python-versions = ">=3.10"
@@ -1138,8 +1138,8 @@ dev = ["ruff", "shtab"]
 [package.source]
 type = "git"
 url = "https://github.com/squidfunk/mike.git"
-reference = "2d4ad799442f4592db8ad53b179bfb33db8c69ac"
-resolved_reference = "2d4ad799442f4592db8ad53b179bfb33db8c69ac"
+reference = "c6935e99fd13a3a4e752393febf08f69940e337c"
+resolved_reference = "c6935e99fd13a3a4e752393febf08f69940e337c"
 
 [[package]]
 name = "mongoengine"
@@ -2715,4 +2715,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.15"
-content-hash = "38b620b00c1836feaa34c1bcdf19806d669fa68784809d88f9243fe90bc07e21"
+content-hash = "c1a820e166fa88ff7cf3096118a2e085b3c5f269421b1a0207caf4b4fcf909d2"
