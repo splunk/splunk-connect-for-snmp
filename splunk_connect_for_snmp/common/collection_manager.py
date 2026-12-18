@@ -118,8 +118,10 @@ class GroupsManager(CollectionManager):
             del elements[group]
         if invalid_groups:
             logger.error(
-                f"The following groups have invalid configuration and won't be used: {invalid_groups}. Please check "
-                f"indentation and keywords spelling inside inside mentioned groups configuration."
+                "The following groups have invalid configuration and won't be used: "
+                "%s. Please check indentation and keywords spelling inside inside "
+                "mentioned groups configuration.",
+                invalid_groups,
             )
 
     def gather_elements(self):
@@ -135,7 +137,7 @@ class GroupsManager(CollectionManager):
                     if "groups" in config_runtime:
                         groups = config_runtime.get("groups", {})
             except FileNotFoundError:
-                celery_logger.info(f"File: {CONFIG_PATH} not found")
+                celery_logger.info("File: %s not found", CONFIG_PATH)
         return groups
 
 
@@ -163,8 +165,10 @@ class ProfilesManager(CollectionManager):
             del elements[profile]
         if invalid_profiles:
             logger.error(
-                f"The following profiles have invalid configuration and won't be used: {invalid_profiles}. Please check "
-                f"indentation and keywords spelling inside inside mentioned profiles configuration."
+                "The following profiles have invalid configuration and won't be "
+                "used: %s. Please check indentation and keywords spelling inside "
+                "inside mentioned profiles configuration.",
+                invalid_profiles,
             )
 
     def gather_elements(self):
@@ -178,7 +182,9 @@ class ProfilesManager(CollectionManager):
                 with open(os.path.join(pkg_path, file), encoding="utf-8") as of:
                     profiles = yaml.safe_load(of)
                     celery_logger.info(
-                        f"loading {len(profiles.keys())} profiles from shared profile group {file}"
+                        "loading %s profiles from shared profile group %s",
+                        len(profiles.keys()),
+                        file,
                     )
                     for key, profile in profiles.items():
                         active_profiles[key] = profile
@@ -195,18 +201,19 @@ class ProfilesManager(CollectionManager):
                 if "profiles" in config_runtime:
                     profiles = config_runtime.get("profiles", {})
                     celery_logger.info(
-                        f"loading {len(profiles.keys())} profiles from runtime profile group"
+                        "loading %s profiles from runtime profile group",
+                        len(profiles.keys()),
                     )
                     for key, profile in profiles.items():
                         self.assign_profiles_to_dict(active_profiles, key, profile)
         except FileNotFoundError:
-            celery_logger.info(f"File: {CONFIG_PATH} not found")
+            celery_logger.info("File: %s not found", CONFIG_PATH)
 
     @staticmethod
     def assign_profiles_to_dict(active_profiles, key, profile):
         if key in active_profiles:
             if not profile.get("enabled", True):
-                celery_logger.info(f"disabling profile {key}")
+                celery_logger.info("disabling profile %s", key)
                 del active_profiles[key]
             else:
                 active_profiles[key] = profile
@@ -243,7 +250,7 @@ class EngineIdManager:
         try:
             validate(record, schema)
         except ValidationError as e:
-            logger.error(f"Invalid engine ID record for host {host}: {e.message}")
+            logger.error("Invalid engine ID record for host %s: %s", host, e.message)
             return
         existing = self.collection.find_one(
             {"security_engine_id": security_engine_id}, {"_id": 1}

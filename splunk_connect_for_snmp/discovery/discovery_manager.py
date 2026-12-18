@@ -37,7 +37,7 @@ class Discovery(Task):
         try:
             snmp_engine.close_dispatcher()
         except Exception as e:
-            logger.debug(f"Error while closing discovery SNMP engine: {e}")
+            logger.debug("Error while closing discovery SNMP engine: %s", e)
 
     def get_host_list(self, subnet):
         """Get host list"""
@@ -76,7 +76,9 @@ class Discovery(Task):
                     group_name = device_rule.get("group", DEFAULT_GROUP_NAME)
                     if device_rules_errors:
                         logger.warning(
-                            f"Invalid device rules found for: {device_rules_errors} and continue with {group_name}"
+                            "Invalid device rules found for: %s and continue with %s",
+                            device_rules_errors,
+                            group_name,
                         )
                     return group_name
             except Exception as e:
@@ -87,7 +89,9 @@ class Discovery(Task):
 
         if device_rules_errors:
             logger.warning(
-                f"Invalid device rules found: {device_rules_errors} and continue with {DEFAULT_GROUP_NAME}"
+                "Invalid device rules found: %s and continue with %s",
+                device_rules_errors,
+                DEFAULT_GROUP_NAME,
             )
 
         return DEFAULT_GROUP_NAME
@@ -119,12 +123,15 @@ class Discovery(Task):
         )
 
         if error_indication:
-            logger.debug(f"SNMP error for {ip}: {error_indication}")
+            logger.debug("SNMP error for %s: %s", ip, error_indication)
             return None
 
         if error_status != 0:
             logger.debug(
-                f"SNMP error status for {ip}: {error_status} at index {error_index}"
+                "SNMP error status for %s: %s at index %s",
+                ip,
+                error_status,
+                error_index,
             )
             return None
 
@@ -165,11 +172,13 @@ class Discovery(Task):
                 )
                 if result:
                     logger.debug(
-                        f"SNMP device found: {result}. From discovery: {discovery_record.discovery_name}"
+                        "SNMP device found: %s. From discovery: %s",
+                        result,
+                        discovery_record.discovery_name,
                     )
                 return result
             except Exception as e:
-                logger.error(f"SNMP check failed for {ip}: {e}")
+                logger.error("SNMP check failed for %s: %s", ip, e)
                 return None
 
     def discover_snmp_devices(
@@ -224,12 +233,17 @@ class Discovery(Task):
             for idx, result in enumerate(results):
                 if isinstance(result, BaseException):
                     logger.error(
-                        f"Snmp check for device {ip_list[idx]} generated an exception : {result}"
+                        "Snmp check for device %s generated an exception : %s",
+                        ip_list[idx],
+                        result,
                     )
                     continue
                 elif result:
                     logger.debug(
-                        f"SNMP device found for {ip_list[idx]}: {result}. Device is from discovery: {discovery_record.discovery_name}"
+                        "SNMP device found for %s: %s. Device is from discovery: %s",
+                        ip_list[idx],
+                        result,
+                        discovery_record.discovery_name,
                     )
                     devices_detail.append(result)
 
@@ -251,12 +265,14 @@ class Discovery(Task):
     def do_work(self, discovery_record: DiscoveryRecord) -> list:
         try:
             logger.info(
-                f"Starting SNMP discovery for '{discovery_record.discovery_name}' "
-                f"on subnet {discovery_record.network_address} with "
-                f"SUBNET_DISCOVERY_CONCURRENCY: {SUBNET_DISCOVERY_CONCURRENCY}"
+                "Starting SNMP discovery for '%s' on subnet %s with "
+                "SUBNET_DISCOVERY_CONCURRENCY: %s",
+                discovery_record.discovery_name,
+                discovery_record.network_address,
+                SUBNET_DISCOVERY_CONCURRENCY,
             )
             host_list = self.get_host_list(discovery_record.network_address)
-            logger.info(f"Number of Active hosts: {len(host_list)}")
+            logger.info("Number of Active hosts: %s", len(host_list))
 
             snmp_devices_detail = self.discover_snmp_devices(
                 host_list, discovery_record
@@ -268,8 +284,9 @@ class Discovery(Task):
                 discovery_record.discovery_name,
             )
             logger.info(
-                f"SNMP discovery completed for '{discovery_record.discovery_name}'. "
-                f"Discovered {len(snmp_devices_detail)} devices"
+                "SNMP discovery completed for '%s'. Discovered %s devices",
+                discovery_record.discovery_name,
+                len(snmp_devices_detail),
             )
             return snmp_devices_detail
         except Exception as e:

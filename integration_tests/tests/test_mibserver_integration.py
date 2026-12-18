@@ -50,7 +50,7 @@ class TestLocalMibs:
             index = fetch_mib_index_compose()
             logs = get_mibserver_logs_compose()
 
-        logger.info(f"mibserver index.csv snippet: {index[:500]}")
+        logger.info("mibserver index.csv snippet: %s", index[:500])
 
         # Loaded correctly: the custom MIB must show up in the compiled/served index.
         assert CUSTOM_MIB_NAME in index, (

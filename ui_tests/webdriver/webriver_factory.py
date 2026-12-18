@@ -16,8 +16,8 @@ class WebDriverFactory:
     @classmethod
     def get_driver(cls):
         if cls._driver is None:
-            logger.info(f"Execution type: {config.EXECUTION_TYPE}")
-            logger.info(f"UI URL: {config.UI_URL}")
+            logger.info("Execution type: %s", config.EXECUTION_TYPE)
+            logger.info("UI URL: %s", config.UI_URL)
             chrome_options = Options()
             if os.environ.get("SC4SNMP_CHROME_BINARY"):
                 chrome_options.binary_location = os.environ["SC4SNMP_CHROME_BINARY"]

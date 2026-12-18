@@ -136,7 +136,7 @@ def get_inventory(mongo_inventory, address):
     ir_doc = mongo_inventory.find_one({"address": host, "port": port})
     if ir_doc is None:
         raise ValueError(f"Inventory Doc deleted unable to complete task for {address}")
-    logger.debug(f"{ir_doc}")
+    logger.debug("%s", ir_doc)
     ir_doc.pop("_id", None)
     return InventoryRecord(**ir_doc)
 
@@ -357,7 +357,10 @@ def fill_empty_value(index_number, metric_value, target):
                 metric_value = str(index_number, "utf-8")
             except UnicodeDecodeError:
                 logger.error(
-                    f"index_number={str(index_number)} metric_value={metric_value} target={target}"
+                    "index_number=%s metric_value=%s target=%s",
+                    index_number,
+                    metric_value,
+                    target,
                 )
                 metric_value = "sc4snmp:unconvertable"
         else:
@@ -471,8 +474,10 @@ class Poller(Task):
         response_hooks = {"response": response_validator}
 
         startup_logger.info(
-            f"MIB index refresh requested reason={reason} task={self.name} "
-            f"conditional_refresh={conditional_refresh}"
+            "MIB index refresh requested reason=%s task=%s conditional_refresh=%s",
+            reason,
+            self.name,
+            conditional_refresh,
         )
         try:
             if conditional_refresh:
@@ -488,10 +493,13 @@ class Poller(Task):
             status_code = getattr(failed_response, "status_code", "unavailable")
             from_cache = getattr(failed_response, "from_cache", "unknown")
             startup_logger.exception(
-                f"MIB index refresh failed reason={reason} task={self.name} "
-                f"status={status_code} from_cache={from_cache} "
-                "valid_mappings=0 previous_map_preserved=True "
-                f"previous_mappings={previous_mapping_count}"
+                "MIB index refresh failed reason=%s task=%s status=%s from_cache=%s "
+                "valid_mappings=0 previous_map_preserved=True previous_mappings=%s",
+                reason,
+                self.name,
+                status_code,
+                from_cache,
+                previous_mapping_count,
             )
             return False
 
@@ -500,25 +508,36 @@ class Poller(Task):
         # requests-cache sets revalidated=True after a successful 304 response.
         revalidated = bool(getattr(response, "revalidated", False))
         startup_logger.info(
-            f"MIB index refresh response reason={reason} task={self.name} "
-            f"status={status_code} from_cache={from_cache} revalidated={revalidated}"
+            "MIB index refresh response reason=%s task=%s status=%s "
+            "from_cache=%s revalidated=%s",
+            reason,
+            self.name,
+            status_code,
+            from_cache,
+            revalidated,
         )
 
         if conditional_refresh and from_cache and not revalidated:
             startup_logger.warning(
-                f"Live MIB index could not be confirmed during the {reason} refresh "
-                f"task={self.name}; stale cached MIB metadata may be in use, and "
+                "Live MIB index could not be confirmed during the %s refresh "
+                "task=%s; stale cached MIB metadata may be in use, and "
                 "newly compiled MIBs may not be available until a successful worker "
-                "restart or later refresh"
+                "restart or later refresh",
+                reason,
+                self.name,
             )
 
         if status_code != 200:
             startup_logger.error(
-                f"MIB index refresh failed reason={reason} task={self.name} "
-                f"status={status_code} from_cache={from_cache} "
-                f"revalidated={revalidated} "
-                "valid_mappings=0 previous_map_preserved=True "
-                f"previous_mappings={previous_mapping_count}"
+                "MIB index refresh failed reason=%s task=%s status=%s from_cache=%s "
+                "revalidated=%s valid_mappings=0 previous_map_preserved=True "
+                "previous_mappings=%s",
+                reason,
+                self.name,
+                status_code,
+                from_cache,
+                revalidated,
+                previous_mapping_count,
             )
             return False
 
@@ -526,27 +545,42 @@ class Poller(Task):
 
         if malformed_rows:
             startup_logger.warning(
-                f"MIB index refresh ignored malformed rows reason={reason} "
-                f"task={self.name} status={status_code} from_cache={from_cache} "
-                f"revalidated={revalidated} malformed_rows={malformed_rows}"
+                "MIB index refresh ignored malformed rows reason=%s "
+                "task=%s status=%s from_cache=%s revalidated=%s malformed_rows=%s",
+                reason,
+                self.name,
+                status_code,
+                from_cache,
+                revalidated,
+                malformed_rows,
             )
 
         if not new_mib_map:
             startup_logger.error(
-                f"MIB index refresh failed reason={reason} task={self.name} "
-                f"status={status_code} from_cache={from_cache} "
-                f"revalidated={revalidated} "
-                f"valid_mappings=0 malformed_rows={malformed_rows} "
-                "previous_map_preserved=True "
-                f"previous_mappings={previous_mapping_count}"
+                "MIB index refresh failed reason=%s task=%s status=%s from_cache=%s "
+                "revalidated=%s valid_mappings=0 malformed_rows=%s "
+                "previous_map_preserved=True previous_mappings=%s",
+                reason,
+                self.name,
+                status_code,
+                from_cache,
+                revalidated,
+                malformed_rows,
+                previous_mapping_count,
             )
             return False
 
         self.mib_map = new_mib_map
         startup_logger.info(
-            f"MIB index refresh completed reason={reason} task={self.name} "
-            f"status={status_code} from_cache={from_cache} revalidated={revalidated} "
-            f"valid_mappings={len(new_mib_map)} malformed_rows={malformed_rows}"
+            "MIB index refresh completed reason=%s task=%s status=%s from_cache=%s "
+            "revalidated=%s valid_mappings=%s malformed_rows=%s",
+            reason,
+            self.name,
+            status_code,
+            from_cache,
+            revalidated,
+            len(new_mib_map),
+            malformed_rows,
         )
         return True
 
@@ -574,7 +608,7 @@ class Poller(Task):
         """
         retry = False
         address = transform_address_to_key(ir.address, ir.port)
-        logger.info(f"Preparing task for {ir.address}")
+        logger.info("Preparing task for %s", ir.address)
 
         if time.time() - self.last_modified > PROFILES_RELOAD_DELAY or is_walk:
             self.profiles = self.profiles_manager.return_collection()
@@ -588,7 +622,7 @@ class Poller(Task):
 
         metrics: Dict[str, Any] = {}
         if not varbinds_get and not varbinds_bulk:
-            logger.info(f"No work to do for {address}")
+            logger.info("No work to do for %s", address)
             return False, {}
 
         # Keeping the engine in this scope closes its transports before the poll or
@@ -670,7 +704,7 @@ class Poller(Task):
                     )
                 )
             except Exception as e:
-                logger.exception(f"Error while performing get_cmd: {e}")
+                logger.exception("Error while performing get_cmd: %s", e)
                 continue
 
             if not _any_failure_happened(
@@ -770,7 +804,7 @@ class Poller(Task):
             yield lst[i : i + n]
 
     def load_mibs(self, mibs: List[str]) -> Set[str]:
-        logger.info(f"loading mib modules {mibs}")
+        logger.info("loading mib modules %s", mibs)
         loaded = set()
         for mib in mibs:
             if mib:
@@ -778,7 +812,7 @@ class Poller(Task):
                     self.builder.load_modules(mib)
                     loaded.add(mib)
                 except Exception as e:
-                    logger.warning(f"Error loading mib for {mib}, {e}")
+                    logger.warning("Error loading mib for %s, %s", mib, e)
         return loaded
 
     def is_mib_known(self, id: str, oid: str, target: str) -> Tuple[bool, str]:
@@ -790,9 +824,9 @@ class Poller(Task):
             oid_to_check = ".".join(oid_list[:i])
             mib = mib_map.get(oid_to_check)
             if mib is not None:
-                logger.debug(f"found {mib} for {id} based on {oid_to_check}")
+                logger.debug("found %s for %s based on %s", mib, id, oid_to_check)
                 return True, mib
-        logger.warning(f"no mib found {id} based on {oid} from {target}")
+        logger.warning("no mib found %s based on %s from %s", id, oid, target)
         return False, ""
 
     def get_varbinds(self, address, is_walk=False, profiles=[]):
@@ -824,10 +858,10 @@ class Poller(Task):
                 varbinds_bulk,
                 bulk_mapping,
             ) = joined_profile_object.return_mapping_and_varbinds()
-        logger.debug(f"host={address} varbinds_get={varbinds_get}")
-        logger.debug(f"host={address} get_mapping={get_mapping}")
-        logger.debug(f"host={address} varbinds_bulk={varbinds_bulk}")
-        logger.debug(f"host={address} bulk_mapping={bulk_mapping}")
+        logger.debug("host=%s varbinds_get=%s", address, varbinds_get)
+        logger.debug("host=%s get_mapping=%s", address, get_mapping)
+        logger.debug("host=%s varbinds_bulk=%s", address, varbinds_bulk)
+        logger.debug("host=%s bulk_mapping=%s", address, bulk_mapping)
         return varbinds_get, get_mapping, varbinds_bulk, bulk_mapping
 
     def process_snmp_data(self, varbind_table, metrics, target, mapping={}):
@@ -863,8 +897,9 @@ class Poller(Task):
                     # Do not format ``varbind`` directly: its prettyPrint() may be the
                     # call that failed above and would abort the whole poll.
                     logger.exception(
-                        f"Exception processing data from {target} "
-                        f"{describe_varbind(varbind)}"
+                        "Exception processing data from %s %s",
+                        target,
+                        describe_varbind(varbind),
                     )
             else:
                 found = self.find_new_mibs(oid, remotemibs, target, varbind_id)
@@ -937,9 +972,12 @@ class Poller(Task):
         except Exception as exc:
             printed_value = raw_value_text(snmp_val)
             logger.warning(
-                f"Value from {target} does not match its MIB syntax "
-                f"({type(exc).__name__}: {exc}); using the raw value. "
-                f"{describe_varbind(varbind)}"
+                "Value from %s does not match its MIB syntax "
+                "(%s: %s); using the raw value. %s",
+                target,
+                type(exc).__name__,
+                exc,
+                describe_varbind(varbind),
             )
         metric_value = value_as_best(printed_value)
         index_number = extract_index_number(index)

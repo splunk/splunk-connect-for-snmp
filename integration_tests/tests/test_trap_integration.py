@@ -93,7 +93,7 @@ async def send_trap(
     )
 
     if error_indication:
-        logger.error(f"{error_indication}")
+        logger.error("%s", error_indication)
 
 
 async def _send_hvr_trap(host, marker):
@@ -140,14 +140,14 @@ async def send_v3_trap(host, port, object_identity, *var_binds):
     )
 
     if error_indication:
-        logger.error(f"{error_indication}")
+        logger.error("%s", error_indication)
 
 
 @pytest.mark.part6
 @pytest.mark.asyncio
 async def test_trap_v1(request, setup_splunk):
     trap_external_ip = request.config.getoption("trap_external_ip")
-    logger.info(f"I have: {trap_external_ip}")
+    logger.info("I have: %s", trap_external_ip)
     marker = f"test_trap_v1_{time.time_ns()}"
 
     # send trap
@@ -177,7 +177,7 @@ async def test_trap_v1(request, setup_splunk):
 @pytest.mark.asyncio
 async def test_trap_v2(request, setup_splunk):
     trap_external_ip = request.config.getoption("trap_external_ip")
-    logger.info(f"I have: {trap_external_ip}")
+    logger.info("I have: %s", trap_external_ip)
 
     await asyncio.sleep(2)
     # send trap
@@ -208,7 +208,7 @@ async def test_trap_v2(request, setup_splunk):
 @pytest.mark.asyncio
 async def test_added_varbind(request, setup_splunk):
     trap_external_ip = request.config.getoption("trap_external_ip")
-    logger.info(f"I have: {trap_external_ip}")
+    logger.info("I have: %s", trap_external_ip)
 
     await asyncio.sleep(2)
     # send trap
@@ -232,7 +232,7 @@ async def test_added_varbind(request, setup_splunk):
 @pytest.mark.asyncio
 async def test_many_traps(request, setup_splunk):
     trap_external_ip = request.config.getoption("trap_external_ip")
-    logger.info(f"I have: {trap_external_ip}")
+    logger.info("I have: %s", trap_external_ip)
 
     await asyncio.sleep(2)
     # send trap
@@ -264,7 +264,7 @@ async def test_many_traps(request, setup_splunk):
 @pytest.mark.asyncio
 async def test_more_than_one_varbind(request, setup_splunk):
     trap_external_ip = request.config.getoption("trap_external_ip")
-    logger.info(f"I have: {trap_external_ip}")
+    logger.info("I have: %s", trap_external_ip)
 
     await asyncio.sleep(2)
     # send trap
@@ -351,7 +351,7 @@ async def test_trap_new_local_mib_is_resolved_after_worker_restart(
 @pytest.mark.asyncio
 async def test_loading_mibs(request, setup_splunk):
     trap_external_ip = request.config.getoption("trap_external_ip")
-    logger.info(f"I have: {trap_external_ip}")
+    logger.info("I have: %s", trap_external_ip)
 
     await asyncio.sleep(2)
     # send trap
@@ -390,7 +390,7 @@ async def test_trap_v3(request, setup_splunk):
         create_v3_secrets_compose()
         update_traps_secrets_compose(["secretv4"])
         upgrade_docker_compose()
-    logger.info(f"I have: {trap_external_ip}")
+    logger.info("I have: %s", trap_external_ip)
     wait_for_trap_receiver_ready(deployment, since=restarted_at)
     # send trap
     varbind1 = ("1.3.6.1.2.1.1.4.0", OctetString("test_trap_v3"))

@@ -169,7 +169,7 @@ def resolve_address(address: str):
         dns_result = socket.gethostbyaddr(address)
         result = dns_result[0]
     except socket.herror:
-        logger.info(f"Traps: address {address} can't be resolved.")
+        logger.info("Traps: address %s can't be resolved.", address)
         result = address
     return result
 
@@ -596,7 +596,7 @@ def _retry_trap_varbinds_after_mib_load(
         try:
             varbind_table.append(_resolve_trap_varbind(self, name, value))
         except SmiError:
-            logger.warning(f"No translation found for {name}")
+            logger.warning("No translation found for %s", name)
             unresolved.append((name, value))
     return varbind_table, unresolved
 

@@ -150,7 +150,7 @@ def probe_application(
             probe_program(request),
         ]
         spec["containers"][0]["args"] = []
-        logger.info(f"Running {action} from a disposable observer Pod")
+        logger.info("Running %s from a disposable observer Pod", action)
         try:
             output = run(
                 [
@@ -247,7 +247,7 @@ def _run_integration_command(
         options["input"] = content
     if env is not None:
         options["env"] = env
-    logger.debug(f"Running integration command with timeout={timeout}")
+    logger.debug("Running integration command with timeout=%s", timeout)
     try:
         result = subprocess.run(
             command,
@@ -258,15 +258,15 @@ def _run_integration_command(
             **options,
         )
     except subprocess.TimeoutExpired:
-        logger.warning(f"Integration command timed out after {timeout} seconds")
+        logger.warning("Integration command timed out after %s seconds", timeout)
         raise
     if result.returncode != 0:
         logger.warning(
-            f"Integration command failed with return_code={result.returncode}"
+            "Integration command failed with return_code=%s", result.returncode
         )
         details = (result.stderr or result.stdout).strip()
         raise RuntimeError(f"{description} failed: {details[-2000:]}")
-    logger.debug(f"Integration command completed with return_code={result.returncode}")
+    logger.debug("Integration command completed with return_code=%s", result.returncode)
     if include_stderr:
         return result.stdout + result.stderr
     return result.stdout

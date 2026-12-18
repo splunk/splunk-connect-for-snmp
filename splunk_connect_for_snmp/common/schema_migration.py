@@ -62,7 +62,9 @@ def migrate_database(mongo_client, periodic_obj):
     previous_schema_version = fetch_schema_version(mongo_client)
     if previous_schema_version < CURRENT_SCHEMA_VERSION:
         logger.info(
-            f"Migrating from version {previous_schema_version} to version {CURRENT_SCHEMA_VERSION}"
+            "Migrating from version %s to version %s",
+            previous_schema_version,
+            CURRENT_SCHEMA_VERSION,
         )
 
         for x in range(previous_schema_version, CURRENT_SCHEMA_VERSION):

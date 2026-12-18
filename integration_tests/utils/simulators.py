@@ -90,13 +90,14 @@ async def wait_for_simulator(device, credentials, timeout=45):
 
 async def probe_simulators(state, credentials):
     logger.info(
-        f"Checking simulator SNMP readiness: backend={state['mode']}, "
-        f"devices={len(state['devices'])}"
+        "Checking simulator SNMP readiness: backend=%s, devices=%s",
+        state["mode"],
+        len(state["devices"]),
     )
     await asyncio.gather(
         *(wait_for_simulator(device, credentials) for device in state["devices"])
     )
-    logger.info(f"All simulators answered SNMP: devices={len(state['devices'])}")
+    logger.info("All simulators answered SNMP: devices=%s", len(state["devices"]))
 
 
 def capture_simulators(mode, namespace, manifest_path, credentials):
@@ -146,7 +147,7 @@ def capture_simulators(mode, namespace, manifest_path, credentials):
             }
         ),
     )
-    logger.info(f"Recorded the job's simulator endpoints: devices={len(devices)}")
+    logger.info("Recorded the job's simulator endpoints: devices=%s", len(devices))
 
 
 def load_simulators(directory, mode):
@@ -182,7 +183,7 @@ def load_simulators(directory, mode):
     # Application storage is isolated per case, simulators belong to the job.
     state["run_id"] = f"jitter-{uuid4().hex[:12]}"
     write_private(directory / "endpoints.json", json.dumps(state))
-    logger.info(f"Using the job's simulator deployment: backend={mode}, devices=5")
+    logger.info("Using the job's simulator deployment: backend=%s, devices=5", mode)
     return state
 
 

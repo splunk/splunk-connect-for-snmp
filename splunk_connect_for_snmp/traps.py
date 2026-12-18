@@ -146,9 +146,9 @@ def decode_security_context(
         usm_username = usm_message.getComponentByPosition(3).asOctets().decode("utf-8")
         return usm_engine_id_bytes.hex(), usm_username
     except PyAsn1Error as e:
-        logger.error(f"ASN.1 decoding error: {e}")
+        logger.error("ASN.1 decoding error: %s", e)
     except Exception as e:
-        logger.error(f"Error decoding SNMPv3 engineID: {e}")
+        logger.error("Error decoding SNMPv3 engineID: %s", e)
     return None, None
 
 
@@ -308,13 +308,20 @@ def authentication_observer_cb_fun(snmp_engine, execpoint, variables, contexts):
     engine_id = (
         get_engine_id_from_raw_message(transport_address) if transport_address else None
     )
-    msg = (
-        f"Security Model failure for device {transport_address}: "
-        f"{variables.get('statusInformation', {}).get('errorIndication', None)}"
-    )
+    error_indication = variables.get("statusInformation", {}).get("errorIndication")
     if engine_id:
-        msg += f" (security_engine_id from incoming message: {engine_id})"
-    logger.error(msg)
+        logger.error(
+            "Security Model failure for device %s: %s (security_engine_id from incoming message: %s)",
+            transport_address,
+            error_indication,
+            engine_id,
+        )
+    else:
+        logger.error(
+            "Security Model failure for device %s: %s",
+            transport_address,
+            error_indication,
+        )
 
 
 app.autodiscover_tasks(
@@ -410,7 +417,7 @@ def main():
             )
 
             auth_protocol = get_secret_value(location, "authProtocol", required=False)
-            logger.debug(f"authProtocol: {auth_protocol}")
+            logger.debug("authProtocol: %s", auth_protocol)
             auth_protocol = AuthProtocolMap.get(
                 auth_protocol.upper(), AuthProtocolMap["NONE"]
             )
@@ -418,7 +425,7 @@ def main():
             priv_protocol = get_secret_value(
                 location, "privProtocol", required=False, default="NONE"
             )
-            logger.debug(f"privProtocol: {priv_protocol}")
+            logger.debug("privProtocol: %s", priv_protocol)
             priv_protocol = PrivProtocolMap.get(
                 priv_protocol.upper(), PrivProtocolMap["NONE"]
             )
@@ -444,8 +451,13 @@ def main():
                     securityEngineId=OctetString(hexValue=security_engine_id),
                 )
                 logger.debug(
-                    f"V3 users: {username} auth {auth_protocol} authkey {len(str(auth_key))*'*'} privprotocol {priv_protocol} "
-                    f"privkey {len(str(priv_key))*'*'} securityEngineId {len(security_engine_id)*'*'}"
+                    "V3 users: %s auth %s authkey %s privprotocol %s privkey %s securityEngineId %s",
+                    username,
+                    auth_protocol,
+                    len(str(auth_key)) * "*",
+                    priv_protocol,
+                    len(str(priv_key)) * "*",
+                    len(security_engine_id) * "*",
                 )
 
         # Allow transport to add newly seen engineIDs as V3 users so traps are processed successfully

@@ -21,7 +21,7 @@ def test_check_page_title_is_correct():
     """
     page_title = driver.title
 
-    logger.info(f"Page Title: {page_title}")
+    logger.info("Page Title: %s", page_title)
     assert "SC4SNMP Manager" == page_title
 
 
