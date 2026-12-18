@@ -144,8 +144,8 @@ tenacity = "*"
 [package.source]
 type = "git"
 url = "https://github.com/splunk/redbeat"
-reference = "main"
-resolved_reference = "b3964bb30e896b11533e78231918c0db8d08cc68"
+reference = "chore/read-with-hmget"
+resolved_reference = "56bd47296b4af661926d12ee7c225e37fa61c9e2"
 
 [[package]]
 name = "certifi"
@@ -2720,4 +2720,4 @@ tomli = ">=2.4.0"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.15"
-content-hash = "6bd959b10115c71a6a2122f5e19205cc6f9fd155bdf50d640359e957f22f8c69"
+content-hash = "10da13a5552e7bbc07ede8f52d45bdb3b789320430eac413d9af2348113ade4f"
