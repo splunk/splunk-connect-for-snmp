@@ -1141,6 +1141,9 @@
         "discoveryPath": {
           "type": "string"
         },
+        "existingClaim": {
+          "type": "string"
+        },
         "logLevel": {
           "type": "string"
         },

@@ -21,8 +21,6 @@ from pydantic import BaseModel, validator
 from splunk_connect_for_snmp.common.common import human_bool
 
 DiscoveryStr = Union[None, str]
-DiscoveryInt = Union[None, int]
-DiscoveryBool = Union[None, bool]
 DiscoveryList = Union[None, List[dict]]
 
 
@@ -30,13 +28,13 @@ class DiscoveryRecord(BaseModel):
     discovery_name: DiscoveryStr
     network_address: DiscoveryStr
     address: DiscoveryStr
-    port: DiscoveryInt = 161
-    version: DiscoveryStr
+    port: int = 161
+    version: str = "2c"
     community: DiscoveryStr
     secret: DiscoveryStr
     security_engine: DiscoveryStr = ""
-    frequency: DiscoveryInt
-    delete_already_discovered: DiscoveryBool
+    frequency: int = 86400
+    delete_already_discovered: bool = False
     device_rules: DiscoveryList
 
     def __init__(self, *args, **kwargs):
@@ -58,7 +56,11 @@ class DiscoveryRecord(BaseModel):
     def port_validator(cls, value):
         if value is None:
             return 161
-        if isinstance(value, int) and value >= 1 or value <= 65535:
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and 1 <= value <= 65535
+        ):
             return value
         else:
             raise ValueError("field port must be an integer between 1 and 65535")

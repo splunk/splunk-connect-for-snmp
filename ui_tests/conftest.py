@@ -3,6 +3,7 @@ import time
 
 import pytest
 from logger.logger import Logger
+from selenium.common.exceptions import WebDriverException
 from splunk_search import check_events_from_splunk
 from webdriver.webriver_factory import WebDriverFactory
 
@@ -172,6 +173,11 @@ def pytest_runtest_makereport(item, call):
         logger.warning("UI TEST FAILED - DUMPING SPLUNK WORKFLOW LOGS")
         logger.warning(f"Test: {item.nodeid}")
         logger.warning("!" * 60)
+
+        try:
+            WebDriverFactory.get_driver().refresh()
+        except WebDriverException:
+            logger.exception("Could not reset the browser after the failed UI test")
 
         host = item.config.getoption("--splunk-host", default=None)
         user = item.config.getoption("--splunk-user", default=None)

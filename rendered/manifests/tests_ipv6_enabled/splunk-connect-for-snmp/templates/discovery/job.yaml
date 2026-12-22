@@ -4,7 +4,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: release-name-splunk-connect-for-snmp-discovery
-  namespace: default
+  namespace: "default"
   labels:
     app.kubernetes.io/name: splunk-connect-for-snmp
     app.kubernetes.io/component: discovery
@@ -25,6 +25,8 @@ spec:
     spec:
       securityContext:
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: splunk-connect-for-snmp-discovery
           securityContext:
@@ -77,6 +79,8 @@ spec:
             value: INFO
           - name: CHAIN_OF_TASKS_EXPIRY_TIME
             value: "60"
+          - name: CONFIG_FROM_MONGO
+            value: "false"
           volumeMounts:
             - name: discovery-config
               mountPath: "/app/discovery"

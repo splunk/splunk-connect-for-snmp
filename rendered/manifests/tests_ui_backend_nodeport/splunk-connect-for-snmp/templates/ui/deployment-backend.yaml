@@ -84,6 +84,14 @@ spec:
           value: release-name-mongodb-0.release-name-mongodb
         - name: MONGODB_PORT
           value: "27017"
+        - name: DISCOVERY_TASK_TIMEOUT
+          value: "2400"
+        - name: SUBNET_DISCOVERY_CONCURRENCY
+          value: "10"
+        - name: UDP_CONNECTION_TIMEOUT
+          value: "3"
+        - name: UDP_CONNECTION_RETRIES
+          value: "5"
         - name: JOB_CONFIG_PATH
           value: /config/job_config.yaml
         - name: JOB_NAMESPACE
