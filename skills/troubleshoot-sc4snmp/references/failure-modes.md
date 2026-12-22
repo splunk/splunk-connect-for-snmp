@@ -215,7 +215,7 @@ Docs: [scheduler configuration](https://splunk.github.io/splunk-connect-for-snmp
 
 | Evidence | Cause and fix |
 |---|---|
-| Logs show `mongod startup complete`, then about 30 seconds later the container exits with code `139` and `OOMKilled=false`; the next start logs `Detected unclean shutdown - Lock file is not empty` | MongoDB 8.x on a host kernel 6.19 or newer with `glibc.pthread.rseq=0`. SC4SNMP 1.17.0 and later default to `GLIBC_TUNABLES=glibc.pthread.rseq=1`; restore it in `mongodb.extraEnv` / `MONGO_GLIBC_TUNABLES` if it was overridden, or upgrade. |
+| Logs show `mongod startup complete`, then about 30 seconds later the container exits with code `139` and `OOMKilled=false`; the next start logs `Detected unclean shutdown - Lock file is not empty` | MongoDB 8.x on a host kernel 6.19 or newer with `glibc.pthread.rseq=0`. SC4SNMP 1.17.0 and later set `GLIBC_TUNABLES=glibc.pthread.rseq=1` on the MongoDB container by default; restore it in `mongodb.extraEnv` / `MONGO_GLIBC_TUNABLES` if it was overridden. Earlier releases, such as 1.16.0, do not read those settings, so upgrade, or on Compose set `GLIBC_TUNABLES: glibc.pthread.rseq=1` on the `mongo` service through a Compose override file. |
 | Application pods log `Authentication failed` after the MongoDB root password changed, while MongoDB itself is healthy | MongoDB keeps the password from the first initialization. Follow the password rotation procedure using the old password. Reinstalling with PVC deletion is the last resort and loses all data. |
 | Members report `Does not have a valid replica set config` after `mongodb.auth.enabled` was changed from `true` to `false` | Follow the replica set recovery procedure; data is kept. |
 | Upgrade from 1.12.2 to 1.12.3 fails in the `mongo-fcv-upgrade-to-6` job | Set the feature compatibility version manually (`db.adminCommand({ setFeatureCompatibilityVersion: "6.0" })`) or reinstall with PVC deletion. |
@@ -229,7 +229,7 @@ Docs: [general issues](https://splunk.github.io/splunk-connect-for-snmp/main/tro
 
 **Ask for:** the OID or MIB name that is not translated, and mibserver logs since its last restart.
 
-1. Check whether the MIB is in the public MIB repository index (`https://pysnmp.github.io/mibs/index.csv`, or `https://pysnmp.github.io/mibs/asn1/<MIB-NAME>`). If not, load it as a local MIB.
+1. Check whether the MIB is in the public MIB repository index (`https://splunk.github.io/mibs/index.csv`, or `https://splunk.github.io/mibs/asn1/<MIB-NAME>`). If not, load it as a local MIB.
 2. For local MIBs, check the [MIB server](operator-commands.md#mib-server) logs:
    - `No local mibs. Skipping...` has three causes:
      - `mibserver.localMibs.pathToMibs` / `LOCAL_MIBS_PATH` is not set.
