@@ -127,7 +127,7 @@ zstd = ["zstandard (==0.23.0)"]
 
 [[package]]
 name = "celery-redbeat"
-version = "2.0.1.dev37"
+version = "2.0.1.dev38"
 description = "A Celery Beat Scheduler using Redis for persistent storage"
 optional = false
 python-versions = ">=3.9"
@@ -144,8 +144,8 @@ tenacity = "*"
 [package.source]
 type = "git"
 url = "https://github.com/splunk/redbeat"
-reference = "chore/read-with-hmget"
-resolved_reference = "56bd47296b4af661926d12ee7c225e37fa61c9e2"
+reference = "perf/skip-repeated-redis-option-checks"
+resolved_reference = "3e4b8ea779d70637731390b40ceaec631bae6d7f"
 
 [[package]]
 name = "certifi"
@@ -2720,4 +2720,4 @@ tomli = ">=2.4.0"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.13,<3.15"
-content-hash = "10da13a5552e7bbc07ede8f52d45bdb3b789320430eac413d9af2348113ade4f"
+content-hash = "83734a57b7fa30b5b6c50272b3cd192d025148febf6e68ef522e90e1c6ad868f"

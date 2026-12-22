@@ -119,6 +119,7 @@ def enrich(self, result):
 
     is_any_address_in_attributes_collection = attributes_collection.find_one(
         {"address": address},
+        {"address": True, "_id": False},
     )
 
     for group_key, group_data in result["result"].items():

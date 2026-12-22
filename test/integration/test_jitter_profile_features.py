@@ -381,6 +381,8 @@ def test_same_frequency_profile_update_preserves_saved_phase(app, monkeypatch):
 
 def test_profile_removals_delete_only_obsolete_frequencies(app, monkeypatch):
     configure_app(app, monkeypatch)
+    unrelated_keys = {f"unrelated:{index}": "value" for index in range(600)}
+    app.redbeat_redis.mset(unrelated_keys)
     profiles = {
         name: {"frequency": interval, "varBinds": [["SNMPv2-MIB", "sysName", 0]]}
         for name, interval in (("A", 60), ("B", 60), ("C", 120))
@@ -413,6 +415,7 @@ def test_profile_removals_delete_only_obsolete_frequencies(app, monkeypatch):
                 app.redbeat_redis.zscore(app.redbeat_conf.schedule_key, remaining.key)
                 == due
             )
+    assert app.redbeat_redis.exists(*unrelated_keys) == len(unrelated_keys)
 
 
 def test_smart_match_changes_reconcile_frequency_schedules(app, monkeypatch):

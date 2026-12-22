@@ -254,6 +254,10 @@ class TestEnrich(TestCase):
 
         result = enrich(input_dict)
 
+        m_find_one.assert_any_call(
+            {"address": input_dict["address"]}, {"address": True, "_id": False}
+        )
+
         self.assertEqual(
             {
                 "time": 1234,

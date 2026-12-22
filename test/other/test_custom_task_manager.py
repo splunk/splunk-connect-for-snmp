@@ -92,10 +92,12 @@ class TestLoadSchedules(TestCase):
         _get_all_schedules()
         m_load.assert_called_once_with("redbeat:sc4snmp;*")
 
-    @patch("splunk_connect_for_snmp.customtaskmanager._load_schedules")
-    def test_get_schedules_by_target_pattern(self, m_load):
-        _get_schedules_by_target("192.168.0.1:161")
-        m_load.assert_called_once_with("*192.168.0.1:161;*")
+    @patch("splunk_connect_for_snmp.customtaskmanager.get_redis")
+    def test_get_schedules_by_target_pattern(self, m_get_redis):
+        _get_schedules_by_target("device:161")
+        m_get_redis.return_value.scan_iter.assert_called_once_with(
+            "*device:161;*", count=256
+        )
 
 
 class TestCustomTaskManager(TestCase):

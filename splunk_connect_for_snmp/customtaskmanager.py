@@ -51,14 +51,16 @@ JITTER_POLICY_UPDATE_MAX_ATTEMPTS = 3
 REQUIRED_NEW_TASK_FIELDS = ("name", "task", "schedule", "app")
 
 
-def _load_schedules(match: str) -> List[RedBeatSchedulerEntry]:
+def _load_schedules(
+    match: str, *, count: int | None = None
+) -> List[RedBeatSchedulerEntry]:
     # Per-key safe replacement for RedBeatSchedulerEntry.get_schedules()/
     # get_schedules_by_target(), which abort the whole scan with a raw
     # KeyError on the first key missing a "definition" field (e.g. a
     # meta-only orphan hash). from_key raises a clean KeyError for such a
     # key instead, so only that key is skipped.
     schedules = []
-    for key in get_redis(app).scan_iter(match):
+    for key in get_redis(app).scan_iter(match, count=count):
         try:
             schedules.append(RedBeatSchedulerEntry.from_key(key, app=app))
         except KeyError:
@@ -73,7 +75,8 @@ def _get_all_schedules() -> List[RedBeatSchedulerEntry]:
 
 
 def _get_schedules_by_target(target: str) -> List[RedBeatSchedulerEntry]:
-    return _load_schedules(f"*{target};*")
+    # MATCH still scans the keyspace. Larger pages reduce post-WALK round trips.
+    return _load_schedules(f"*{target};*", count=256)
 
 
 class CustomPeriodicTaskManager:
