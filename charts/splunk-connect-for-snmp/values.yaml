@@ -745,7 +745,7 @@ redis:
   # Image
   image:
     repository: redis
-    tag: "8.12.1"
+    tag: "8.12.2"
     pullPolicy: IfNotPresent
 
   # Resources
