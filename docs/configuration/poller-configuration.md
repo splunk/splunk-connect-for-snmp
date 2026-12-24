@@ -102,6 +102,46 @@ An offset is at least one second and stays below the polling interval. For examp
 
 Settings changes apply gradually. Existing schedules keep their next run time. See [Polling is delayed after changing jitter](../troubleshooting/polling-issues.md#polling-is-delayed-after-changing-jitter).
 
+### Spread bursts with separate windows
+
+When polling jitter is enabled, use these optional settings to control where work is spread out.
+
+| Helm setting | Docker Compose variable | Effect |
+| --- | --- | --- |
+| `walkWindowSeconds` | `POLLING_JITTER_WALK_WINDOW_SECONDS` | Sets the jitter window for WALK schedules, including first WALKs during onboarding. |
+| `pollWindowsByInterval` | `POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL` | Sets a maximum offset or an inclusive offset range for a POLL interval. Profiles on the same device and interval share one POLL task and one offset. |
+| `postWalkRefreshSeconds` | `POLLING_JITTER_POST_WALK_REFRESH_SECONDS` | Spreads refreshes of existing jittered POLLs above 300 seconds after ordinary WALKs. A refresh can run earlier than the next scheduled POLL. Urgent and recovery requests keep their existing timing. |
+
+Set windows and range bounds to whole numbers from 1 through 86,400 seconds. A single number sets the maximum offset and starts the range at 1 second. For a range, use a lower bound below the interval and an upper bound between the lower bound and the interval. If the upper bound equals the interval, the largest offset is one second below it. Schedules without an override use `windowSeconds`. Leave the refresh window unset for immediate post-WALK refreshes.
+
+For example, give WALKs a 120-second window, 200-second POLLs offsets from 40 to 90 seconds, 601-second POLLs offsets from 1 to 300 seconds, and eligible post-WALK refreshes a 90-second window.
+
+/// tab | microk8s
+```yaml
+scheduler:
+  pollingJitter:
+    enabled: true
+    windowSeconds: 60
+    walkWindowSeconds: 120
+    pollWindowsByInterval:
+      "200": [40, 90]
+      "601": 300
+    postWalkRefreshSeconds: 90
+```
+///
+
+/// tab | docker compose
+```text
+POLLING_JITTER_ENABLED=true
+POLLING_JITTER_WINDOW_SECONDS=60
+POLLING_JITTER_WALK_WINDOW_SECONDS=120
+POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL='{"200":[40,90],"601":300}'
+POLLING_JITTER_POST_WALK_REFRESH_SECONDS=90
+```
+///
+
+Before rolling back to a version that supports only single-number overrides, replace each range with a single number on the current version. Allow each affected POLL to run once and adopt the new setting before rolling back with the existing Redis state.
+
 ### Disable automatic polling of base profiles
 
 There are [two profiles](https://github.com/splunk/splunk-connect-for-snmp/blob/main/splunk_connect_for_snmp/profiles/base.yaml) that are being polled by default, so that even without any configuration set up, you can see

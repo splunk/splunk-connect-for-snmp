@@ -274,6 +274,12 @@ scheduler:
     # Offset is 1 through min(windowSeconds, polling interval - 1), inclusive.
     # It is never zero or a full interval, for intervals greater than 1 second.
     windowSeconds: 60
+    # Optional separate window for WALK schedules.
+    walkWindowSeconds: null
+    # Optional POLL windows by interval, such as { "200": [40, 90], "601": 300 }.
+    pollWindowsByInterval: {}
+    # Optional window for refreshing existing long-interval POLLs after ordinary WALKs.
+    postWalkRefreshSeconds: null
 
   # mapping MIB fields to custom names
   # more: https://splunk.github.io/splunk-connect-for-snmp/main/microk8s/configuration/configuring-profiles/#custom-translations

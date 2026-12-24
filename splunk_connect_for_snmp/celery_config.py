@@ -72,7 +72,12 @@ DISABLE_MONGO_DEBUG_LOGGING = human_bool(
     os.getenv("DISABLE_MONGO_DEBUG_LOGGING", "true")
 )
 result_extended = True
-beat_scheduler = "redbeat.RedBeatScheduler"
+beat_scheduler = (
+    "splunk_connect_for_snmp.polling_scheduler.PollingScheduler"
+    if human_bool(os.getenv("POLLING_JITTER_ENABLED", "false"))
+    and os.getenv("POLLING_JITTER_POST_WALK_REFRESH_SECONDS")
+    else "redbeat.RedBeatScheduler"
+)
 redbeat_lock_key = None
 
 if DISABLE_MONGO_DEBUG_LOGGING:

@@ -15,6 +15,7 @@
 #
 import hashlib
 import ipaddress
+import json
 import os
 import unicodedata
 from contextlib import suppress
@@ -35,28 +36,180 @@ with suppress(ImportError, OSError):
 
 # Changing these environment values takes effect when this process restarts.
 POLLING_JITTER_ENABLED = human_bool(os.getenv("POLLING_JITTER_ENABLED", "false"))
-# Ignore the configured window while jitter is disabled. Beat still reads each
+# Ignore configured windows while jitter is disabled. Beat still reads each
 # saved policy so it can align the run after the one already scheduled.
 POLLING_JITTER_WINDOW_SECONDS = 60
+POLLING_JITTER_WALK_WINDOW_SECONDS: str | None = None
+POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL: str | None = None
+POLLING_JITTER_POST_WALK_REFRESH_SECONDS: str | None = None
 if POLLING_JITTER_ENABLED:
     POLLING_JITTER_WINDOW_SECONDS = positive_integer(
         os.getenv("POLLING_JITTER_WINDOW_SECONDS", "60"),
         "POLLING_JITTER_WINDOW_SECONDS",
         86400,
     )
+    POLLING_JITTER_WALK_WINDOW_SECONDS = os.getenv("POLLING_JITTER_WALK_WINDOW_SECONDS")
+    POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL = os.getenv(
+        "POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL"
+    )
+    POLLING_JITTER_POST_WALK_REFRESH_SECONDS = os.getenv(
+        "POLLING_JITTER_POST_WALK_REFRESH_SECONDS"
+    )
 INITIAL_REGISTRATION = "initial_registration"
+ORDINARY_WALK = "ordinary_walk"
 SCHEDULE_CONTEXT = "_schedule_context"
+WALK_REFRESH_DUE = "_walk_refresh_due"
+WALK_TASK = "splunk_connect_for_snmp.snmp.tasks.walk"
+
+JitterWindow = int | tuple[int, int]
 
 
 @dataclass(frozen=True)
 class JitterSettings:
-    """Store whether jitter is enabled and the window for offset calculation."""
+    """Store configured jitter windows and the optional POLL refresh window."""
 
     enabled: bool = False
-    window_seconds: int = 60
+    window_seconds: JitterWindow = 60
+    walk_window_seconds: int | None = None
+    poll_windows_by_interval: dict[int, JitterWindow] | None = None
+    post_walk_refresh_seconds: int | None = None
+
+    def window_for(self, task_type: str, interval: int) -> JitterWindow:
+        """
+        Select the requested window for one recurring schedule.
+
+        :param task_type: Either walk or poll
+        :param interval: Schedule interval in whole seconds
+
+        :return: Requested window before applying the interval limit
+        """
+        if task_type == "walk":
+            return self.walk_window_seconds or self.window_seconds
+        if self.poll_windows_by_interval:
+            return self.poll_windows_by_interval.get(interval, self.window_seconds)
+        return self.window_seconds
 
 
-JITTER_SETTINGS = JitterSettings(POLLING_JITTER_ENABLED, POLLING_JITTER_WINDOW_SECONDS)
+def _read_poll_windows(value: str | None) -> dict[int, JitterWindow] | None:
+    if not value:
+        return None
+
+    try:
+        # Keep object pairs so duplicate intervals remain visible.
+        pairs = json.loads(value, object_pairs_hook=tuple)
+        if not isinstance(pairs, tuple):
+            raise ValueError("Expected an object")
+        if not pairs:
+            return None
+        windows: dict[int, JitterWindow] = {}
+        for key, window in pairs:
+            interval = int(key)
+            if interval < 2 or key != str(interval) or interval in windows:
+                raise ValueError("Invalid or duplicate interval")
+            if type(window) is int and 1 <= window <= 86400:
+                windows[interval] = window
+            elif (
+                isinstance(window, list)
+                and len(window) == 2
+                and all(type(bound) is int for bound in window)
+            ):
+                lower, upper = window
+                if not (
+                    1 <= lower < interval and lower <= upper <= min(interval, 86400)
+                ):
+                    raise ValueError("Invalid window bounds")
+                windows[interval] = upper if lower == 1 else (lower, upper)
+            else:
+                raise ValueError("Invalid window")
+        return windows
+    except (ValueError, RecursionError):
+        raise PollingJitterError(
+            "POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL must be a JSON object with "
+            "distinct canonical integer intervals "
+            "greater than one. Each window must be an integer from 1 to 86400 or "
+            "an inclusive [minimum, maximum] pair of those integers with minimum "
+            "at most maximum, minimum below the interval and maximum at most the interval"
+        ) from None
+
+
+JITTER_SETTINGS = (
+    JitterSettings(
+        enabled=True,
+        window_seconds=POLLING_JITTER_WINDOW_SECONDS,
+        walk_window_seconds=(
+            positive_integer(
+                POLLING_JITTER_WALK_WINDOW_SECONDS,
+                "POLLING_JITTER_WALK_WINDOW_SECONDS",
+                86400,
+            )
+            if POLLING_JITTER_WALK_WINDOW_SECONDS
+            else None
+        ),
+        poll_windows_by_interval=_read_poll_windows(
+            POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL
+        ),
+        post_walk_refresh_seconds=(
+            positive_integer(
+                POLLING_JITTER_POST_WALK_REFRESH_SECONDS,
+                "POLLING_JITTER_POST_WALK_REFRESH_SECONDS",
+                86400,
+            )
+            if POLLING_JITTER_POST_WALK_REFRESH_SECONDS
+            else None
+        ),
+    )
+    if POLLING_JITTER_ENABLED
+    else JitterSettings()
+)
+
+
+def schedule_window(entry, jitter_settings: JitterSettings) -> JitterWindow:
+    """
+    Select the configured window for a WALK or POLL entry.
+
+    :param entry: Recurring polling entry
+    :param jitter_settings: Configured jitter windows
+
+    :return: Requested window before applying the interval limit
+    """
+    if not (
+        jitter_settings.walk_window_seconds or jitter_settings.poll_windows_by_interval
+    ):
+        return jitter_settings.window_seconds
+    task_type = "walk" if entry.task.endswith(".walk") else "poll"
+    interval = entry.schedule.run_every
+    return jitter_settings.window_for(
+        task_type, interval.days * 86400 + interval.seconds
+    )
+
+
+def applied_window(fingerprint: str) -> JitterWindow:
+    """
+    Validate the saved policy and read its requested window.
+
+    :param fingerprint: Saved algorithm, configured window and identity digest
+
+    :return: Requested maximum or requested inclusive bounds in seconds
+    :raises PollingJitterError: If the saved policy is invalid or unsupported
+    """
+    try:
+        algorithm, window, digest = fingerprint.split(":")
+        if (
+            algorithm != "sha256-v1"
+            or len(digest) != 64
+            or len(bytes.fromhex(digest)) != 32
+        ):
+            raise ValueError("Invalid applied policy")
+        lower, separator, upper = window.partition("-")
+        if not separator:
+            return positive_integer(window, "Jitter window", 86400)
+        minimum = positive_integer(lower, "Minimum offset", 86400)
+        maximum = positive_integer(upper, "Maximum offset", 86400)
+        if minimum > maximum:
+            raise ValueError("Invalid applied window bounds")
+        return minimum, maximum
+    except ValueError as error:
+        raise PollingJitterError("Invalid applied polling jitter policy") from error
 
 
 def applied_settings(fingerprint: str) -> JitterSettings:
@@ -72,17 +225,7 @@ def applied_settings(fingerprint: str) -> JitterSettings:
     :return: Settings for the saved policy
     :raises PollingJitterError: If the saved policy is invalid or unsupported
     """
-    try:
-        algorithm, window, digest = fingerprint.split(":")
-        if (
-            algorithm != "sha256-v1"
-            or len(digest) != 64
-            or len(bytes.fromhex(digest)) != 32
-        ):
-            raise ValueError("Invalid applied policy")
-        return JitterSettings(True, positive_integer(window, "Jitter window", 86400))
-    except ValueError as error:
-        raise PollingJitterError("Invalid applied polling jitter policy") from error
+    return JitterSettings(True, applied_window(fingerprint))
 
 
 def canonical_identity(
@@ -129,16 +272,24 @@ def canonical_identity(
     return f"v1|{task_type}|{address}|{port}|{interval}"
 
 
-def effective_window_seconds(settings: JitterSettings, interval: int) -> int:
+def effective_offset_range(window: JitterWindow, interval: int) -> tuple[int, int]:
     """
-    Return the largest allowed offset for this schedule.
+    Return the first and last possible offsets for this schedule.
 
-    :param settings: Configured jitter window
-    :param interval: Schedule interval in whole seconds, greater than one
+    :param window: Requested maximum or inclusive offset range in seconds
+    :param interval: Schedule interval in whole seconds
 
-    :return: Smaller of the configured window and the interval minus one
+    :return: Inclusive bounds with the maximum capped below the interval
     """
-    return min(settings.window_seconds, interval - 1)
+    lower, upper = window if isinstance(window, tuple) else (1, window)
+    if interval < 2:
+        raise PollingJitterError("Polling interval must exceed one second")
+    upper = min(upper, interval - 1)
+    if lower > upper:
+        raise PollingJitterError(
+            "Polling jitter range has no offsets below the interval"
+        )
+    return lower, upper
 
 
 def calculate_offset(
@@ -146,7 +297,7 @@ def calculate_offset(
     port: int | str,
     interval: int | str,
     task_type: str,
-    settings: JitterSettings,
+    jitter_settings: JitterSettings,
 ) -> tuple[int, str]:
     """
     Choose a repeatable positive offset for one recurring schedule.
@@ -160,7 +311,7 @@ def calculate_offset(
     :param port: Device SNMP port
     :param interval: Schedule interval in whole seconds, greater than one
     :param task_type: Either walk or poll
-    :param settings: Validated jitter settings
+    :param jitter_settings: Validated jitter settings
 
     :return: Offset in seconds and the applied-policy fingerprint
     :raises PollingJitterError: If the address or task type is invalid
@@ -168,15 +319,16 @@ def calculate_offset(
     """
     identity = canonical_identity(address, port, interval, task_type)
     interval = int(interval)
+    window = jitter_settings.window_for(task_type, interval)
+    lower, upper = effective_offset_range(window, interval)
     # SHA-256 distributes polling schedules and is not used for security.
     # nosemgrep: splunk.python-detect-crypto-imports
     digest = hashlib.sha256(identity.encode("utf-8")).digest()
-    offset = 1 + int.from_bytes(digest, "big") % effective_window_seconds(
-        settings, interval
-    )
+    offset = lower + int.from_bytes(digest, "big") % (upper - lower + 1)
     # Save the requested window so Beat can notice a later settings change,
     # even when this schedule's interval kept its offset range smaller.
-    return offset, f"sha256-v1:{settings.window_seconds}:{digest.hex()}"
+    saved_window = f"{window[0]}-{window[1]}" if isinstance(window, tuple) else window
+    return offset, f"sha256-v1:{saved_window}:{digest.hex()}"
 
 
 def first_due(baseline: datetime, offset: int) -> datetime:
@@ -194,7 +346,7 @@ def first_due(baseline: datetime, offset: int) -> datetime:
     return baseline + timedelta(seconds=offset)
 
 
-def schedule_phase(entry, settings: JitterSettings) -> tuple[int, int, str]:
+def schedule_phase(entry, jitter_settings: JitterSettings) -> tuple[int, int, str]:
     """
     Calculate an offset from a recurring WALK or POLL definition.
 
@@ -202,7 +354,7 @@ def schedule_phase(entry, settings: JitterSettings) -> tuple[int, int, str]:
     Profile names and credentials are not part of the calculation.
 
     :param entry: Recurring polling entry
-    :param settings: Window to apply to this entry
+    :param jitter_settings: Validated jitter settings
 
     :return: Interval seconds, positive offset and policy fingerprint
     :raises PollingJitterError: If the polling definition cannot be phased
@@ -218,5 +370,7 @@ def schedule_phase(entry, settings: JitterSettings) -> tuple[int, int, str]:
     # IPv6 addresses contain colons too. Only the final colon separates the port.
     address, port = target.rsplit(":", 1)
     task_type = "walk" if entry.task.endswith(".walk") else "poll"
-    offset, fingerprint = calculate_offset(address, port, seconds, task_type, settings)
+    offset, fingerprint = calculate_offset(
+        address, port, seconds, task_type, jitter_settings
+    )
     return seconds, offset, fingerprint

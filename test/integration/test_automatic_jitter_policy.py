@@ -6,8 +6,9 @@ from unittest.mock import patch
 import pytest
 from redbeat.decoder import RedBeatJSONEncoder
 from redbeat.schedulers import RedBeatScheduler, RedBeatSchedulerEntry
-from test_polling_jitter_integration import NOW
+from test_polling_jitter_integration import NOW, read_message
 
+from splunk_connect_for_snmp import customtaskmanager
 from splunk_connect_for_snmp.common import polling_jitter
 from splunk_connect_for_snmp.common.polling_jitter import (
     JitterSettings,
@@ -52,9 +53,12 @@ def _entry(
     entry.total_run_count = count
     entry.last_run_at = due - timedelta(seconds=interval)
     if managed:
-        _, fingerprint = calculate_offset(
-            device, 161, interval, kind, JitterSettings(True, window)
+        settings = (
+            JitterSettings(True, poll_windows_by_interval={interval: window})
+            if kind == "poll"
+            else JitterSettings(True, window)
         )
+        _, fingerprint = calculate_offset(device, 161, interval, kind, settings)
         entry.save_with_first_due(due, fingerprint)
     else:
         entry.save()
@@ -161,12 +165,22 @@ def test_500_devices_adopt_change_window_disable_and_reenable(
         restarted.close()
 
 
-@pytest.mark.parametrize("kind,interval", [("walk", 1800), ("poll", 60), ("poll", 600)])
+@pytest.mark.parametrize(
+    "kind,interval,old_window",
+    [
+        ("walk", 1800, 120),
+        ("poll", 60, 120),
+        ("poll", 600, 120),
+        ("poll", 200, (40, 90)),
+    ],
+)
 def test_disabled_invalid_window_preserves_saved_run_and_allows_reenable(
-    app, monkeypatch, automatic, kind, interval
+    app, monkeypatch, automatic, kind, interval, old_window
 ):
     due = NOW + timedelta(seconds=20)
-    entry = _entry(app, kind=kind, interval=interval, due=due, managed=True, window=120)
+    entry = _entry(
+        app, kind=kind, interval=interval, due=due, managed=True, window=old_window
+    )
     accepted = app.redbeat_redis.hgetall(entry.key)
     monkeypatch.setenv("POLLING_JITTER_ENABLED", "false")
     monkeypatch.setenv("POLLING_JITTER_WINDOW_SECONDS", "abc")
@@ -182,9 +196,10 @@ def test_disabled_invalid_window_preserves_saved_run_and_allows_reenable(
     assert _score(entry) == due.timestamp()
 
     app.now = lambda: due
-    with patch.object(app, "send_task") as publish, patch.object(
-        polling_jitter.hashlib, "sha256"
-    ) as hashing:
+    with (
+        patch.object(app, "send_task") as publish,
+        patch.object(polling_jitter.hashlib, "sha256") as hashing,
+    ):
         automatic.maybe_due(_load(entry))
     publish.assert_called_once()
     hashing.assert_not_called()
@@ -219,6 +234,65 @@ def test_disabled_invalid_window_preserves_saved_run_and_allows_reenable(
     assert _score(entry) == stored_due + interval + offset
     assert _load(entry).jitter_fingerprint == fingerprint
     assert _load(entry).total_run_count == 10
+
+
+@pytest.mark.parametrize("interval,base_delay", [(200, 200), (301, 0)])
+def test_configured_range_phases_first_poll_and_survives_scheduler_restart(
+    app, monkeypatch, interval, base_delay
+):
+    monkeypatch.setenv("POLLING_JITTER_ENABLED", "true")
+    monkeypatch.setenv(
+        "POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL",
+        '{"200":[40,90],"301":[40,90],"601":300}',
+    )
+    jitter_settings = runpy.run_path(polling_jitter.__file__)["JITTER_SETTINGS"]
+    monkeypatch.setattr(polling_jitter, "JITTER_SETTINGS", jitter_settings)
+    monkeypatch.setattr(customtaskmanager, "app", app)
+    app.conf.redbeat_entry_policy = apply_entry_policy
+    created_at = NOW + timedelta(microseconds=250000)
+    app.now = lambda: created_at
+    definition = PollTaskGenerator(
+        "agent-01:161", interval, app, None, ["A", "B"], 120
+    ).generate_task_definition()
+    customtaskmanager.CustomPeriodicTaskManager().manage_task(
+        initial_registration=True, **definition
+    )
+    entry = RedBeatSchedulerEntry.from_key("redbeat:" + definition["name"], app=app)
+    due = entry.last_run_at + entry.schedule.run_every
+    offset = (due - created_at).total_seconds() - base_delay
+    assert 40 <= offset <= 90
+    assert offset.is_integer()
+    assert entry.jitter_fingerprint.startswith("sha256-v1:40-90:")
+    assert _score(entry) == int(due.timestamp())
+
+    scheduler = RedBeatScheduler(app, lazy=True)
+    with app.connection_for_read() as connection:
+        queue = connection.SimpleQueue(app.conf.task_default_queue)
+        try:
+            app.now = lambda: due - timedelta(microseconds=1)
+            scheduler.tick()
+            assert read_message(queue) is None
+            scheduler.close()
+
+            scheduler = RedBeatScheduler(app, lazy=True)
+            app.now = lambda: due
+            scheduler.tick()
+            message = read_message(queue)
+            assert message is not None
+            assert message.payload[1]["profiles"] == ["A", "B"]
+            message.ack()
+            assert read_message(queue) is None
+            stored = _load(entry)
+            assert stored.entry_id == entry.entry_id
+            assert stored.jitter_fingerprint == entry.jitter_fingerprint
+            assert stored.total_run_count == 1
+            assert stored.last_run_at == due
+            assert _score(stored) == int(
+                (due + timedelta(seconds=interval)).timestamp()
+            )
+        finally:
+            queue.close()
+            scheduler.close()
 
 
 @pytest.mark.parametrize("kind,interval", [("walk", 1800), ("poll", 60), ("poll", 600)])
@@ -283,7 +357,14 @@ def test_exact_adoption_due_and_normal_following_intervals(
 
 @pytest.mark.parametrize(
     "interval,old_window,new_window",
-    [(60, 60, 120), (10, 9, 10), (10, 10, 9), (60, 59, 60), (60, 60, 59)],
+    [
+        (60, 60, 120),
+        (10, 9, 10),
+        (10, 10, 9),
+        (60, 59, 60),
+        (60, 60, 59),
+        (200, (40, 200), (40, 199)),
+    ],
 )
 def test_same_effective_window_changes_only_saved_fingerprint(
     app, monkeypatch, automatic, interval, old_window, new_window
@@ -297,9 +378,8 @@ def test_same_effective_window_changes_only_saved_fingerprint(
     )
     before = app.redbeat_redis.hgetall(entry.key)
     score = _score(entry)
-    monkeypatch.setattr(
-        polling_jitter, "JITTER_SETTINGS", JitterSettings(True, new_window)
-    )
+    settings = JitterSettings(True, poll_windows_by_interval={interval: new_window})
+    monkeypatch.setattr(polling_jitter, "JITTER_SETTINGS", settings)
     automatic.maybe_due(entry)
     assert app.redbeat_redis.hgetall(entry.key) == before
     assert _score(entry) == score
@@ -314,15 +394,22 @@ def test_same_effective_window_changes_only_saved_fingerprint(
         "meta",
     }
     assert _score(entry) == score + interval
-    _, fingerprint = calculate_offset(
-        "agent-01", 161, interval, "poll", JitterSettings(True, new_window)
-    )
+    _, fingerprint = calculate_offset("agent-01", 161, interval, "poll", settings)
     assert _load(entry).jitter_fingerprint == fingerprint
 
 
 @pytest.mark.parametrize(
     "interval,old_window,new_window",
-    [(600, 120, 10), (600, 60, 120), (10, 8, 9), (10, 9, 8), (60, 58, 59)],
+    [
+        (600, 120, 10),
+        (600, 60, 120),
+        (10, 8, 9),
+        (10, 9, 8),
+        (60, 58, 59),
+        (200, 90, (40, 90)),
+        (200, (40, 90), (60, 90)),
+        (200, (40, 90), 90),
+    ],
 )
 def test_effective_window_change_adds_new_offset_once_without_subtracting_old(
     app, monkeypatch, automatic, interval, old_window, new_window
@@ -334,12 +421,9 @@ def test_effective_window_change_adds_new_offset_once_without_subtracting_old(
         managed=True,
         window=old_window,
     )
-    offset, fingerprint = calculate_offset(
-        "agent-01", 161, interval, "poll", JitterSettings(True, new_window)
-    )
-    monkeypatch.setattr(
-        polling_jitter, "JITTER_SETTINGS", JitterSettings(True, new_window)
-    )
+    settings = JitterSettings(True, poll_windows_by_interval={interval: new_window})
+    offset, fingerprint = calculate_offset("agent-01", 161, interval, "poll", settings)
+    monkeypatch.setattr(polling_jitter, "JITTER_SETTINGS", settings)
     before = app.redbeat_redis.hgetall(entry.key)
     automatic.maybe_due(entry)
     assert app.redbeat_redis.hgetall(entry.key) == before
@@ -350,14 +434,75 @@ def test_effective_window_change_adds_new_offset_once_without_subtracting_old(
     publish.assert_called_once()
     stored = _load(entry)
     assert stored.jitter_fingerprint == fingerprint
-    assert (
-        _score(stored) == (NOW + timedelta(seconds=55 + interval + offset)).timestamp()
-    )
+    next_due = NOW + timedelta(seconds=55 + interval + offset)
+    assert _score(stored) == next_due.timestamp()
     before = app.redbeat_redis.hgetall(entry.key)
     with patch.object(polling_jitter.hashlib, "sha256") as hashing:
         automatic.maybe_due(stored)
     hashing.assert_not_called()
     assert app.redbeat_redis.hgetall(entry.key) == before
+
+    app.now = lambda: next_due
+    with (
+        patch.object(app, "send_task") as publish,
+        patch.object(polling_jitter.hashlib, "sha256") as hashing,
+    ):
+        automatic.maybe_due(stored)
+    publish.assert_called_once()
+    hashing.assert_not_called()
+    assert _score(entry) == (next_due + timedelta(seconds=interval)).timestamp()
+
+
+@pytest.mark.parametrize(
+    "kind,interval,old_window,expected_window",
+    [
+        ("walk", 1800, 60, 120),
+        ("poll", 600, 60, 300),
+        ("poll", 60, 60, 120),
+        ("poll", 90, 60, 60),
+        ("poll", 900, 240, 60),
+    ],
+)
+def test_window_overrides_apply_after_saved_run_and_preserve_cadence(
+    app, monkeypatch, automatic, kind, interval, old_window, expected_window
+):
+    due = NOW + timedelta(seconds=20)
+    entry = _entry(
+        app, kind=kind, interval=interval, due=due, managed=True, window=old_window
+    )
+    settings = JitterSettings(
+        True, 60, walk_window_seconds=120, poll_windows_by_interval={600: 300, 60: 120}
+    )
+    monkeypatch.setattr(polling_jitter, "JITTER_SETTINGS", settings)
+    initial = app.redbeat_redis.hgetall(entry.key)
+
+    with patch.object(app, "send_task") as publish:
+        automatic.maybe_due(entry)
+        publish.assert_not_called()
+        assert app.redbeat_redis.hgetall(entry.key) == initial
+        assert _score(entry) == due.timestamp()
+
+        app.now = lambda: due
+        automatic.maybe_due(_load(entry))
+        publish.assert_called_once()
+
+        offset, fingerprint = calculate_offset(
+            "agent-01", 161, interval, kind, JitterSettings(True, expected_window)
+        )
+        changed_range = min(old_window, interval - 1) != min(
+            expected_window, interval - 1
+        )
+        next_due = due + timedelta(seconds=interval + (offset if changed_range else 0))
+        stored = _load(entry)
+        assert stored.jitter_fingerprint == fingerprint
+        assert stored.kwargs == entry.kwargs
+        assert _score(entry) == next_due.timestamp()
+
+        app.now = lambda: next_due
+        automatic.maybe_due(stored)
+        assert publish.call_count == 2
+        assert _score(entry) == (next_due + timedelta(seconds=interval)).timestamp()
+        assert _load(entry).total_run_count == entry.total_run_count + 2
 
 
 @pytest.mark.parametrize("due_seconds,expected", [(80, 120), (90, 180), (100, 180)])

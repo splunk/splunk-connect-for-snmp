@@ -372,6 +372,41 @@
               "minimum": 1,
               "maximum": 86400,
               "default": 60
+            },
+            "walkWindowSeconds": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "maximum": 86400
+            },
+            "pollWindowsByInterval": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^([2-9]|[1-9][0-9]+)$": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 86400
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 86400
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  ]
+                }
+              }
+            },
+            "postWalkRefreshSeconds": {
+              "type": ["integer", "null"],
+              "minimum": 1,
+              "maximum": 86400
             }
           }
         },

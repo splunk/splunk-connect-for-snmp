@@ -98,10 +98,10 @@ async def walk_async_wrapper(self: Poller, **kwargs):
     if group:
         work["group"] = group
 
-    # Pass the first-registration marker to profile setup so it can phase new
-    # POLLs. The marker stays in task data and does not affect the SNMP query.
-    if kwargs.get("_schedule_context") == "initial_registration":
-        work["_schedule_context"] = "initial_registration"
+    # Pass only known scheduling contexts to the inventory callback.
+    context = kwargs.get("_schedule_context")
+    if context in ("initial_registration", "ordinary_walk"):
+        work["_schedule_context"] = context
 
     return work
 

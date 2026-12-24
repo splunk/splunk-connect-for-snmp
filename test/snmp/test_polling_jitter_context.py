@@ -6,11 +6,14 @@ import pytest
 
 from splunk_connect_for_snmp.common.polling_jitter import (
     INITIAL_REGISTRATION,
+    ORDINARY_WALK,
     SCHEDULE_CONTEXT,
 )
 
 
-@pytest.mark.parametrize("context", [INITIAL_REGISTRATION, None, "unknown"])
+@pytest.mark.parametrize(
+    "context", [INITIAL_REGISTRATION, ORDINARY_WALK, None, "unknown"]
+)
 def test_walk_context_reaches_callbacks_but_not_snmp_or_output(context):
     with patch(
         "splunk_connect_for_snmp.snmp.manager.Poller.__init__", return_value=None
@@ -45,7 +48,7 @@ def test_walk_context_reaches_callbacks_but_not_snmp_or_output(context):
             )
         )
     assert work.get(SCHEDULE_CONTEXT) == (
-        INITIAL_REGISTRATION if context == INITIAL_REGISTRATION else None
+        context if context in (INITIAL_REGISTRATION, ORDINARY_WALK) else None
     )
     poller.do_work.assert_awaited_once_with(
         "inventory", is_walk=True, profiles=["WalkProfile"]
@@ -56,3 +59,4 @@ def test_walk_context_reaches_callbacks_but_not_snmp_or_output(context):
         output = prepare(work)
     assert SCHEDULE_CONTEXT not in json.dumps(output)
     assert INITIAL_REGISTRATION not in json.dumps(output)
+    assert ORDINARY_WALK not in json.dumps(output)

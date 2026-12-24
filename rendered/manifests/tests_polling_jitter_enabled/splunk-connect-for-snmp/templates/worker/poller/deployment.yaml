@@ -128,6 +128,12 @@ spec:
               value: "true"
             - name: POLLING_JITTER_WINDOW_SECONDS
               value: "10"
+            - name: POLLING_JITTER_WALK_WINDOW_SECONDS
+              value: "120"
+            - name: POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL
+              value: "{\"200\":[40,90],\"600\":300}"
+            - name: POLLING_JITTER_POST_WALK_REFRESH_SECONDS
+              value: "90"
             - name: USER
               value: "sc4snmp"
           volumeMounts:

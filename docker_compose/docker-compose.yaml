@@ -54,6 +54,13 @@ x-ipv6: &ipv6
 x-pysnmp_debug: &pysnmp_debug
   PYSNMP_DEBUG: ${PYSNMP_DEBUG}
 
+x-polling-jitter: &polling-jitter
+  POLLING_JITTER_ENABLED: ${POLLING_JITTER_ENABLED:-false}
+  POLLING_JITTER_WINDOW_SECONDS: ${POLLING_JITTER_WINDOW_SECONDS:-60}
+  POLLING_JITTER_WALK_WINDOW_SECONDS: ${POLLING_JITTER_WALK_WINDOW_SECONDS:-}
+  POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL: ${POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL:-}
+  POLLING_JITTER_POST_WALK_REFRESH_SECONDS: ${POLLING_JITTER_POST_WALK_REFRESH_SECONDS:-}
+
 x-dns_and_networks: &dns_and_networks
   networks:
   - sc4snmp_network
@@ -147,13 +154,11 @@ services:
     container_name: sc4snmp-inventory
     command: [inventory]
     environment:
-      <<: *general_sc4snmp_data
+      <<: [*general_sc4snmp_data, *polling-jitter]
       LOG_LEVEL: ${INVENTORY_LOG_LEVEL:-INFO}
       CHAIN_OF_TASKS_EXPIRY_TIME: ${CHAIN_OF_TASKS_EXPIRY_TIME:-500}
       CONFIG_FROM_MONGO: ${CONFIG_FROM_MONGO:-false}
       ENABLE_FULL_WALK: ${ENABLE_FULL_WALK:-false}
-      POLLING_JITTER_ENABLED: ${POLLING_JITTER_ENABLED:-false}
-      POLLING_JITTER_WINDOW_SECONDS: ${POLLING_JITTER_WINDOW_SECONDS:-60}
     volumes:
     - ${SCHEDULER_CONFIG_FILE_ABSOLUTE_PATH}:/app/config/config.yaml:ro
     - ${INVENTORY_FILE_ABSOLUTE_PATH}:/app/inventory/inventory.csv:ro
@@ -166,10 +171,8 @@ services:
     container_name: sc4snmp-scheduler
     command: [celery, beat]
     environment:
-      <<: *general_sc4snmp_data
+      <<: [*general_sc4snmp_data, *polling-jitter]
       LOG_LEVEL: ${SCHEDULER_LOG_LEVEL:-INFO}
-      POLLING_JITTER_ENABLED: ${POLLING_JITTER_ENABLED:-false}
-      POLLING_JITTER_WINDOW_SECONDS: ${POLLING_JITTER_WINDOW_SECONDS:-60}
     volumes:
     - ${SCHEDULER_CONFIG_FILE_ABSOLUTE_PATH}:/app/config/config.yaml:ro
     - scheduler-pysnmp-cache-volume:/.pysnmp/:rw
@@ -274,15 +277,13 @@ services:
           memory: ${WORKER_POLLER_MEMORY_RESERVATIONS:-250M}
     environment:
       <<: [*general_sc4snmp_data, *splunk_general_setup, *splunk_extended_setup, *workers_general_setup,
-        *pysnmp_debug, *ipv6]
+        *pysnmp_debug, *ipv6, *polling-jitter]
       WORKER_CONCURRENCY: ${WORKER_POLLER_CONCURRENCY:-2}
       PREFETCH_COUNT: ${PREFETCH_POLLER_COUNT:-1}
       MAX_TASKS_PER_CHILD: ${WORKER_POLLER_MAX_TASKS_PER_CHILD:-0}
       MAX_MEMORY_PER_CHILD: ${WORKER_POLLER_MAX_MEMORY_PER_CHILD:-0}
       CELERY_TASK_TIMEOUT: ${WORKER_POLLER_TASK_TIMEOUT:-2400}
       ENABLE_WORKER_POLLER_SECRETS: ${ENABLE_WORKER_POLLER_SECRETS:-false}
-      POLLING_JITTER_ENABLED: ${POLLING_JITTER_ENABLED:-false}
-      POLLING_JITTER_WINDOW_SECONDS: ${POLLING_JITTER_WINDOW_SECONDS:-60}
     volumes:
     - ${SCHEDULER_CONFIG_FILE_ABSOLUTE_PATH}:/app/config/config.yaml:ro
     - worker-poller-pysnmp-cache-volume:/.pysnmp/:rw

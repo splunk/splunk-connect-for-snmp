@@ -151,6 +151,37 @@ Whether enable scheduler (needed for polling or discovery)
 {{- end -}}
 {{- end }}
 
+{{- define "splunk-connect-for-snmp.polling-jitter-env" -}}
+{{- $jitter := .Values.scheduler.pollingJitter -}}
+- name: POLLING_JITTER_ENABLED
+  value: {{ $jitter.enabled | default false | quote }}
+- name: POLLING_JITTER_WINDOW_SECONDS
+  value: {{ $jitter.windowSeconds | default 60 | quote }}
+{{- with $jitter.walkWindowSeconds }}
+- name: POLLING_JITTER_WALK_WINDOW_SECONDS
+  value: {{ . | quote }}
+{{- end }}
+{{- with $jitter.pollWindowsByInterval }}
+{{- range $interval, $window := . }}
+{{- if kindIs "slice" $window }}
+{{- $lower := int (index $window 0) }}
+{{- $upper := int (index $window 1) }}
+{{- /* Six digits are enough because range bounds are capped at 86400. */}}
+{{- $intervalLimit := int (trunc 6 $interval) }}
+{{- if or (gt $lower $upper) (ge $lower $intervalLimit) (gt $upper $intervalLimit) }}
+{{- fail (printf "scheduler.pollingJitter.pollWindowsByInterval[%q] requires an ordered range with a lower bound below the interval and an upper bound at or below the interval" $interval) }}
+{{- end }}
+{{- end }}
+{{- end }}
+- name: POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL
+  value: {{ . | toJson | quote }}
+{{- end }}
+{{- with $jitter.postWalkRefreshSeconds }}
+- name: POLLING_JITTER_POST_WALK_REFRESH_SECONDS
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
 {{- /*
 Generate Redis environment variables for application pods
 */ -}}

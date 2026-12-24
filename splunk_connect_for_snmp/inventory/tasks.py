@@ -15,6 +15,7 @@
 #
 import typing
 from contextlib import suppress
+from datetime import datetime, timezone
 
 from splunk_connect_for_snmp.snmp.manager import get_inventory
 
@@ -22,6 +23,7 @@ from ..common import polling_jitter
 from ..common.collection_manager import ProfilesManager
 from ..common.polling_jitter import (
     INITIAL_REGISTRATION,
+    ORDINARY_WALK,
     SCHEDULE_CONTEXT,
 )
 from ..common.task_generator import PollTaskGenerator
@@ -63,10 +65,15 @@ POLL_BASE_PROFILES = human_bool(os.getenv("POLL_BASE_PROFILES", "true"))
 def inventory_setup_poller(work):
     # The first WALK carries this marker so its new POLLs also get an offset.
     # Recovery WALKs omit it and rebuild missing POLLs with their usual timing.
-    initial_registration = (
-        polling_jitter.JITTER_SETTINGS.enabled
-        and work.get(SCHEDULE_CONTEXT) == INITIAL_REGISTRATION
-    )
+    jitter_settings = polling_jitter.JITTER_SETTINGS
+    context = work.get(SCHEDULE_CONTEXT) if jitter_settings.enabled else None
+    initial_registration = context == INITIAL_REGISTRATION
+    walk_completed_at = None
+    if context == ORDINARY_WALK and jitter_settings.post_walk_refresh_seconds:
+        completed_at = work.get("time")
+        if type(completed_at) in (float, int):
+            with suppress(ValueError, OverflowError, OSError):
+                walk_completed_at = datetime.fromtimestamp(completed_at, timezone.utc)
     address = work["address"]
     group = work.get("group")
     chain_of_tasks_expiry_time = work.get("chain_of_tasks_expiry_time")
@@ -126,7 +133,9 @@ def inventory_setup_poller(work):
             group,
         )
         periodic_obj.manage_task(
-            initial_registration=initial_registration, **task_config
+            initial_registration=initial_registration,
+            walk_completed_at=walk_completed_at,
+            **task_config,
         )
 
     periodic_obj.delete_unused_poll_tasks(f"{address}", active_schedules)
