@@ -151,6 +151,22 @@ Whether enable scheduler (needed for polling or discovery)
 {{- end -}}
 {{- end }}
 
+{{- define "splunk-connect-for-snmp.polling-jitter-env" -}}
+{{- $jitter := .Values.scheduler.pollingJitter -}}
+- name: POLLING_JITTER_ENABLED
+  value: {{ $jitter.enabled | default false | quote }}
+- name: POLLING_JITTER_WINDOW_SECONDS
+  value: {{ $jitter.windowSeconds | default 60 | quote }}
+{{- with $jitter.walkWindowSeconds }}
+- name: POLLING_JITTER_WALK_WINDOW_SECONDS
+  value: {{ . | quote }}
+{{- end }}
+{{- with $jitter.pollWindowsByInterval }}
+- name: POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL
+  value: {{ . | toJson | quote }}
+{{- end }}
+{{- end }}
+
 {{- /*
 Generate Redis environment variables for application pods
 */ -}}

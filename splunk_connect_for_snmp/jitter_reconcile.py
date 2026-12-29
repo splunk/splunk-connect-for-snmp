@@ -18,10 +18,11 @@ from datetime import datetime, timezone
 
 from splunk_connect_for_snmp.common import polling_jitter
 from splunk_connect_for_snmp.common.polling_jitter import (
-    applied_settings,
-    effective_window_seconds,
+    applied_window,
+    effective_offset_range,
     first_due,
     schedule_phase,
+    schedule_window,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,20 +56,17 @@ def apply_entry_policy(entry):
     if not settings.enabled and not fingerprint:
         return None
 
-    previous = applied_settings(fingerprint) if fingerprint else None
-    # This schedule already uses the requested window. Keep its normal interval
-    # instead of adding the same offset again on every run.
-    if (
-        previous
-        and settings.enabled
-        and previous.window_seconds == settings.window_seconds
-    ):
+    window = schedule_window(entry, settings) if settings.enabled else None
+    previous_window = applied_window(fingerprint) if fingerprint else None
+    # Matching windows keep the normal interval without another hash.
+    if settings.enabled and previous_window == window:
         return None
 
     interval = entry.schedule.run_every
     # The current run has already been selected, including any inventory refresh
     # or urgent recovery. Apply settings after its normal next interval.
     baseline = entry.last_run_at.astimezone(timezone.utc) + interval
+    phase = None
     if not settings.enabled:
         # Removing jitter only needs the interval, not another device hash.
         offset = 0
@@ -82,10 +80,14 @@ def apply_entry_policy(entry):
             quotient += 1
         due = epoch + quotient * interval
     else:
-        seconds, offset, requested_fingerprint = schedule_phase(entry, settings)
-        if previous and effective_window_seconds(
-            previous, seconds
-        ) == effective_window_seconds(settings, seconds):
+        phase = schedule_phase(entry, settings, window=window)
+        offset = phase.offset
+        requested_fingerprint = phase.fingerprint
+        if (
+            previous_window is not None
+            and effective_offset_range(previous_window, phase.interval_seconds)
+            == phase.offset_range
+        ):
             # A 60-second POLL keeps its 1-59-second range when the window
             # grows from 60 to 120. Save the setting without moving its next run.
             due = None
@@ -95,14 +97,18 @@ def apply_entry_policy(entry):
             due = first_due(baseline, offset)
 
     logger.debug(
-        "Calculated following polling timing: schedule=%s enabled=%s window_seconds=%s "
-        "effective_window_seconds=%s offset_seconds=%s due_utc=%s",
-        entry.name,
+        "Proposed following polling timing: task=%s entry_id=%s interval=%s "
+        "enabled=%s previous_window=%s window=%s effective_offset_range=%s "
+        'offset_seconds=%s due_utc="%s"',
+        entry.task,
+        entry.entry_id,
+        interval,
         settings.enabled,
-        settings.window_seconds,
-        effective_window_seconds(settings, int(interval.total_seconds())),
+        previous_window,
+        window,
+        phase.offset_range if phase is not None else None,
         offset,
-        due.isoformat() if due else "unchanged",
+        due if due is not None else "unchanged",
     )
     # Remove the marker on disable so later reservations keep normal intervals.
     return due, requested_fingerprint

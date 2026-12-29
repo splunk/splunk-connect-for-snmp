@@ -159,16 +159,13 @@ def test_update_task_uses_loaded_entry_without_another_lookup(app):
     manager = customtaskmanager.CustomPeriodicTaskManager()
     with patch.object(
         customtaskmanager.RedBeatSchedulerEntry, "from_key"
-    ) as load, patch.object(existing, "update_definition") as update, patch.object(
-        existing, "save"
-    ) as save, patch.object(
+    ) as load, patch.object(existing, "save") as save, patch.object(
         existing, "request_run"
     ) as request:
         manager.update_task(existing, changes)
 
     load.assert_not_called()
-    update.assert_called_once_with()
-    save.assert_not_called()
+    save.assert_called_once_with(guarded=True)
     request.assert_not_called()
     assert existing.kwargs == changes["kwargs"]
 
@@ -180,9 +177,7 @@ def test_existing_phased_poll_keeps_threshold(app, interval):
     existing.jitter_fingerprint = "sha256-v1:60:" + "a" * 64
     with patch.object(
         customtaskmanager.RedBeatSchedulerEntry, "from_key", return_value=existing
-    ), patch.object(existing, "update_definition") as update, patch.object(
-        existing, "save"
-    ) as save, patch.object(
+    ), patch.object(existing, "save") as save, patch.object(
         existing, "save_with_first_due"
     ) as exact, patch.object(
         existing, "request_run"
@@ -194,11 +189,9 @@ def test_existing_phased_poll_keeps_threshold(app, interval):
     if interval > 300:
         request.assert_called_once_with(NOW, run_immediately=True, fingerprint=None)
         save.assert_not_called()
-        update.assert_not_called()
         assert existing.run_immediately is True
     else:
-        update.assert_called_once()
-        save.assert_not_called()
+        save.assert_called_once_with(guarded=True)
         request.assert_not_called()
 
 
@@ -225,17 +218,15 @@ def test_inventory_refresh_preserves_pending_initial_walk_context(app):
     data = definition(app, "walk", 1800)
     existing = RedBeatSchedulerEntry(**data)
     existing.first_run_kwargs = {SCHEDULE_CONTEXT: INITIAL_REGISTRATION}
-    _, offset, fingerprint = customtaskmanager.schedule_phase(
-        existing, polling_jitter.JITTER_SETTINGS
-    )
-    existing.jitter_fingerprint = fingerprint
+    phase = customtaskmanager.schedule_phase(existing, polling_jitter.JITTER_SETTINGS)
+    existing.jitter_fingerprint = phase.fingerprint
     with patch.object(existing, "request_run") as request:
         customtaskmanager.CustomPeriodicTaskManager().update_task(
             existing, data, inventory_update=True
         )
     request.assert_called_once_with(
-        NOW + timedelta(seconds=offset),
-        fingerprint=fingerprint,
+        NOW + timedelta(seconds=phase.offset),
+        fingerprint=phase.fingerprint,
         preserve_first_run_kwargs=True,
     )
 
