@@ -128,6 +128,33 @@ def test_disabled_or_recovery_creation_stays_legacy(
     reschedule.assert_not_called()
     exact.assert_not_called()
     assert SCHEDULE_CONTEXT not in initial.kwargs
+    assert not initial.first_run_kwargs
+
+
+def test_empty_selective_poll_policy_keeps_default_first_walk_jitter(app, monkeypatch):
+    monkeypatch.setattr(
+        polling_jitter,
+        "JITTER_SETTINGS",
+        JitterSettings(True, use_default_poll_window=False),
+    )
+    data = definition(app, "walk", 1800)
+    data.pop("run_immediately")
+    initial = RedBeatSchedulerEntry(**data)
+    entry_class = Mock(return_value=initial)
+    entry_class.from_key.side_effect = KeyError
+    monkeypatch.setattr(customtaskmanager, "RedBeatSchedulerEntry", entry_class)
+    save = Mock()
+    monkeypatch.setattr(initial, "save_with_first_due", save)
+    customtaskmanager.CustomPeriodicTaskManager().manage_task(
+        initial_registration=True, **data
+    )
+    save.assert_called_once()
+    due, fingerprint = save.call_args.args
+    assert due == NOW + timedelta(seconds=35)
+    assert fingerprint.startswith("sha256-v1:60:")
+    assert save.call_args.kwargs["first_run_kwargs"] == {
+        SCHEDULE_CONTEXT: INITIAL_REGISTRATION
+    }
 
 
 @pytest.mark.parametrize("initial_registration", [False, True])
@@ -233,7 +260,9 @@ def test_inventory_refresh_preserves_pending_initial_walk_context(app):
 
 def test_shared_celery_config_does_not_load_polling_jitter():
     environment = dict(
-        os.environ, POLLING_JITTER_ENABLED="false", POLLING_JITTER_WINDOW_SECONDS="0"
+        os.environ,
+        POLLING_JITTER_ENABLED="false",
+        POLLING_JITTER_DEFAULT_WINDOW_SECONDS="0",
     )
     code = """
 import sys
@@ -260,7 +289,9 @@ assert "splunk_connect_for_snmp.common.polling_jitter" not in sys.modules
 )
 def test_invalid_settings_fail_during_startup_before_storage(module):
     environment = dict(
-        os.environ, POLLING_JITTER_ENABLED="true", POLLING_JITTER_WINDOW_SECONDS="0"
+        os.environ,
+        POLLING_JITTER_ENABLED="true",
+        POLLING_JITTER_DEFAULT_WINDOW_SECONDS="0",
     )
     code = """
 import importlib
@@ -276,7 +307,7 @@ with patch("pymongo.MongoClient", side_effect=AssertionError("Unexpected storage
         timeout=15,
     )
     assert result.returncode != 0
-    assert "POLLING_JITTER_WINDOW_SECONDS" in result.stderr
+    assert "POLLING_JITTER_DEFAULT_WINDOW_SECONDS" in result.stderr
     assert "ValueError" in result.stderr
     assert "Unexpected storage access" not in result.stderr
 
@@ -293,7 +324,7 @@ def test_disabled_invalid_window_does_not_block_startup(module, window):
     environment = dict(
         os.environ,
         POLLING_JITTER_ENABLED="false",
-        POLLING_JITTER_WINDOW_SECONDS=window,
+        POLLING_JITTER_DEFAULT_WINDOW_SECONDS=window,
     )
     code = """
 import importlib
@@ -322,7 +353,7 @@ def test_fractional_interval_cannot_be_phased(app, kind, interval):
     with patch.object(initial, "save_with_first_due") as exact:
         with pytest.raises(PollingJitterError, match="whole-second interval"):
             customtaskmanager.CustomPeriodicTaskManager()._save_initial_phase(
-                initial, JitterSettings(True)
+                initial, JitterSettings(True), 60
             )
     exact.assert_not_called()
 
@@ -333,7 +364,7 @@ def test_invalid_interval_cannot_be_phased(app, interval):
     with patch.object(initial, "save_with_first_due") as exact:
         with pytest.raises(ValueError) as error:
             customtaskmanager.CustomPeriodicTaskManager()._save_initial_phase(
-                initial, JitterSettings(True)
+                initial, JitterSettings(True), 60
             )
     assert type(error.value) is ValueError
     exact.assert_not_called()
@@ -359,7 +390,7 @@ def test_missing_or_malformed_address_cannot_be_phased(app, kind, address_kwargs
     with patch.object(initial, "save_with_first_due") as exact:
         with pytest.raises(PollingJitterError, match="device address with a port"):
             customtaskmanager.CustomPeriodicTaskManager()._save_initial_phase(
-                initial, JitterSettings(True)
+                initial, JitterSettings(True), 60
             )
     exact.assert_not_called()
 
@@ -374,7 +405,7 @@ def test_invalid_target_cannot_be_phased(app, target):
     with patch.object(initial, "save_with_first_due") as exact:
         with pytest.raises(ValueError) as error:
             customtaskmanager.CustomPeriodicTaskManager()._save_initial_phase(
-                initial, JitterSettings(True)
+                initial, JitterSettings(True), 60
             )
     expected = PollingJitterError if target == ":161" else ValueError
     assert type(error.value) is expected
@@ -389,7 +420,7 @@ def test_phasing_ipv6_keeps_existing_schedule_key(app):
     initial = RedBeatSchedulerEntry(**data)
     with patch.object(initial, "save_with_first_due") as exact:
         customtaskmanager.CustomPeriodicTaskManager()._save_initial_phase(
-            initial, JitterSettings(True)
+            initial, JitterSettings(True), 60
         )
     exact.assert_called_once()
     assert initial.name == f"sc4snmp;{target};walk"
@@ -525,8 +556,8 @@ def test_initial_context_controls_new_poll_setup(
     calls = manager.manage_task.call_args_list
     assert len(calls) == 2
     assert set(calls[0].kwargs["kwargs"]["profiles"]) == {"A", "B"}
-    assert calls[0].kwargs.get("initial_registration", False) is expected
-    assert calls[1].kwargs.get("initial_registration", False) is expected
+    assert calls[0].kwargs.get("from_registration_walk", False) is expected
+    assert calls[1].kwargs.get("from_registration_walk", False) is expected
     assert SCHEDULE_CONTEXT not in calls[0].kwargs["kwargs"]
     manager.delete_unused_poll_tasks.assert_called_once_with(
         "router-01:161", [call.kwargs["name"] for call in calls]

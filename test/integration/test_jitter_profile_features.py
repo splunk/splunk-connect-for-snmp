@@ -169,7 +169,7 @@ def test_poller_setup_continues_after_another_worker_creates_a_frequency(
     }
     configure_mongo(monkeypatch, profiles, inventory_record("short;long", False))
     stale_data = tasks.generate_poll_task_definition(
-        [], ADDRESS, {120: ["RemovedProfile"]}, 120, 120
+        ADDRESS, ["RemovedProfile"], 120, 120
     )
     customtaskmanager.CustomPeriodicTaskManager().manage_task(**stale_data)
     enabled = polling_jitter.JITTER_SETTINGS.enabled
@@ -180,7 +180,7 @@ def test_poller_setup_continues_after_another_worker_creates_a_frequency(
     def create_before_the_other_worker(entry, *args, **kwargs):
         if entry.schedule.run_every == timedelta(seconds=60) and not winning_entries:
             winning_data = tasks.generate_poll_task_definition(
-                [], ADDRESS, {60: ["EarlierProfile"]}, 60, 120
+                ADDRESS, ["EarlierProfile"], 60, 120
             )
             winner = RedBeatSchedulerEntry(**winning_data)
             original_save(winner, *args, **kwargs)

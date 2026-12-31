@@ -96,7 +96,7 @@ class TestLoadSchedules(TestCase):
     def test_get_schedules_by_target_pattern(self, m_get_redis):
         _get_schedules_by_target("device:161")
         m_get_redis.return_value.scan_iter.assert_called_once_with(
-            "*device:161;*", count=256
+            "redbeat:sc4snmp;device:161;*", count=256
         )
 
 

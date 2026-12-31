@@ -155,14 +155,22 @@ Whether enable scheduler (needed for polling or discovery)
 {{- $jitter := .Values.scheduler.pollingJitter -}}
 - name: POLLING_JITTER_ENABLED
   value: {{ $jitter.enabled | default false | quote }}
-- name: POLLING_JITTER_WINDOW_SECONDS
-  value: {{ $jitter.windowSeconds | default 60 | quote }}
+- name: POLLING_JITTER_DEFAULT_WINDOW_SECONDS
+  value: {{ $jitter.defaultWindowSeconds | default 60 | quote }}
+{{- if eq $jitter.useDefaultPollWindow false }}
+- name: POLLING_JITTER_USE_DEFAULT_POLL_WINDOW
+  value: "false"
+{{- end }}
 {{- with $jitter.walkWindowSeconds }}
 - name: POLLING_JITTER_WALK_WINDOW_SECONDS
   value: {{ . | quote }}
 {{- end }}
 {{- with $jitter.pollWindowsByInterval }}
 - name: POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL
+  value: {{ . | toJson | quote }}
+{{- end }}
+{{- with $jitter.pollWindowsByProfile }}
+- name: POLLING_JITTER_POLL_WINDOWS_BY_PROFILE
   value: {{ . | toJson | quote }}
 {{- end }}
 {{- end }}

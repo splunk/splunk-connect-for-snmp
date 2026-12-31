@@ -69,7 +69,7 @@ Enable the small walk profile by limiting the OID tree polled. See [Profiles con
 
 After you enable or disable polling jitter or change its window, existing schedules keep their next run time. A device with a long polling interval can take longer to show the change.
 
-- Check that the [polling jitter settings](../configuration/poller-configuration.md#polling-jitter) are correct and that the deployment finished applying them.
+- Check that the [polling jitter settings](../configuration/jitter.md) are correct and that the deployment finished applying them.
 - For a new device, check that its first WALK completed before expecting POLL data in Splunk.
 - If the expected run time has passed, use [Polling status](configuring-logs.md#polling-status) to check for polling errors. If polling succeeded but data is still missing, check [Splunk task status](configuring-logs.md#splunk-task-status).
 

@@ -332,6 +332,10 @@ class LiveJitter:
         *,
         enabled=False,
         window=60,
+        use_default_poll_window=True,
+        walk_window=None,
+        poll_windows_by_interval=None,
+        poll_windows_by_profile=None,
         groups=None,
         poll_base=False,
         full_walk=False,
@@ -366,7 +370,15 @@ class LiveJitter:
             for name in ("BaseUpTime", "BaseDeviceData", "EnrichIF", "BaseIF")
         } | profiles
         config = {"profiles": profiles, "groups": groups or {}}
-        settings = {"enabled": enabled, "windowSeconds": window}
+        settings = {"enabled": enabled, "useDefaultPollWindow": use_default_poll_window}
+        if window is not None:
+            settings["defaultWindowSeconds"] = window
+        if walk_window is not None:
+            settings["walkWindowSeconds"] = walk_window
+        if poll_windows_by_interval is not None:
+            settings["pollWindowsByInterval"] = poll_windows_by_interval
+        if poll_windows_by_profile is not None:
+            settings["pollWindowsByProfile"] = poll_windows_by_profile
         # A fresh registration must not overlap a previous Beat policy during
         # rollout. Activate settings on the empty target before adding devices.
         inventories = (
@@ -490,7 +502,25 @@ class LiveJitter:
                 write_container_file(self.target["inventory_file"], stream.getvalue())
                 environment = {
                     "POLLING_JITTER_ENABLED": str(enabled).lower(),
-                    "POLLING_JITTER_WINDOW_SECONDS": str(window),
+                    "POLLING_JITTER_DEFAULT_WINDOW_SECONDS": (
+                        str(window) if window is not None else ""
+                    ),
+                    "POLLING_JITTER_USE_DEFAULT_POLL_WINDOW": str(
+                        use_default_poll_window
+                    ).lower(),
+                    "POLLING_JITTER_WALK_WINDOW_SECONDS": (
+                        str(walk_window) if walk_window is not None else ""
+                    ),
+                    "POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL": (
+                        json.dumps(poll_windows_by_interval)
+                        if poll_windows_by_interval is not None
+                        else ""
+                    ),
+                    "POLLING_JITTER_POLL_WINDOWS_BY_PROFILE": (
+                        json.dumps(poll_windows_by_profile)
+                        if poll_windows_by_profile is not None
+                        else ""
+                    ),
                     "POLL_BASE_PROFILES": str(poll_base).lower(),
                     "ENABLE_FULL_WALK": str(full_walk).lower(),
                     "CONFIG_FROM_MONGO": str(from_mongo).lower(),

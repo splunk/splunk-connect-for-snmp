@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 
 from splunk_connect_for_snmp.common import polling_jitter
 from splunk_connect_for_snmp.common.polling_jitter import (
+    NO_WINDOW,
     applied_window,
     effective_offset_range,
     first_due,
@@ -56,10 +57,10 @@ def apply_entry_policy(entry):
     if not settings.enabled and not fingerprint:
         return None
 
-    window = schedule_window(entry, settings) if settings.enabled else None
-    previous_window = applied_window(fingerprint) if fingerprint else None
+    window = schedule_window(entry, settings) if settings.enabled else NO_WINDOW
+    previous_window = applied_window(fingerprint) if fingerprint else NO_WINDOW
     # Matching windows keep the normal interval without another hash.
-    if settings.enabled and previous_window == window:
+    if previous_window == window:
         return None
 
     interval = entry.schedule.run_every
@@ -67,13 +68,10 @@ def apply_entry_policy(entry):
     # or urgent recovery. Apply settings after its normal next interval.
     baseline = entry.last_run_at.astimezone(timezone.utc) + interval
     phase = None
-    if not settings.enabled:
-        # Removing jitter only needs the interval, not another device hash.
-        offset = 0
-        requested_fingerprint = None
-        # After disabling jitter, move the following run to the nearest shared
-        # UTC interval boundary. A tie goes later. This one gap may be shorter
-        # or longer before the normal interval resumes.
+    if not window:
+        # When jitter no longer applies, align the following run to the nearest
+        # UTC interval boundary. A tie goes later. This one gap can differ from
+        # the normal interval.
         epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
         quotient, remainder = divmod(baseline - epoch, interval)
         if remainder * 2 >= interval:
@@ -81,10 +79,8 @@ def apply_entry_policy(entry):
         due = epoch + quotient * interval
     else:
         phase = schedule_phase(entry, settings, window=window)
-        offset = phase.offset
-        requested_fingerprint = phase.fingerprint
         if (
-            previous_window is not None
+            previous_window
             and effective_offset_range(previous_window, phase.interval_seconds)
             == phase.offset_range
         ):
@@ -94,7 +90,7 @@ def apply_entry_policy(entry):
         else:
             # Add the new offset once after this reservation plus one interval.
             # Later runs keep normal intervals from this new due time.
-            due = first_due(baseline, offset)
+            due = first_due(baseline, phase.offset)
 
     logger.debug(
         "Proposed following polling timing: task=%s entry_id=%s interval=%s "
@@ -103,12 +99,12 @@ def apply_entry_policy(entry):
         entry.task,
         entry.entry_id,
         interval,
-        settings.enabled,
+        bool(window),
         previous_window,
         window,
         phase.offset_range if phase is not None else None,
-        offset,
+        phase.offset if phase is not None else 0,
         due if due is not None else "unchanged",
     )
-    # Remove the marker on disable so later reservations keep normal intervals.
-    return due, requested_fingerprint
+    # Remove the marker when jitter no longer applies to this schedule.
+    return due, phase.fingerprint if phase is not None else None

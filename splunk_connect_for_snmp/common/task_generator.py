@@ -1,4 +1,5 @@
 import os
+from urllib.parse import quote
 
 from celery import Celery, chain, group, signature
 from celery.schedules import schedule
@@ -93,9 +94,12 @@ class PollTaskGenerator(TaskGenerator):
         host_group,
         profiles,
         chain_of_tasks_expiry_time,
+        *,
+        subgroup=None,
     ):
         super().__init__(target, schedule_period, app, host_group)
         self.profiles = profiles
+        self.subgroup = subgroup
         self.POLL_CHAIN_OF_TASKS = {
             "expires": chain_of_tasks_expiry_time,
             "link": chain(
@@ -116,6 +120,8 @@ class PollTaskGenerator(TaskGenerator):
     def generate_task_definition(self):
         task_data = super().generate_task_definition()
         task_data["name"] = f"sc4snmp;{self.target};{self.schedule_period};poll"
+        if self.subgroup is not None:
+            task_data["name"] += f";{quote(self.subgroup, safe='')}"
         task_data["task"] = "splunk_connect_for_snmp.snmp.tasks.poll"
         task_data["options"] = self.POLL_CHAIN_OF_TASKS
         task_data["run_immediately"] = self.run_immediately

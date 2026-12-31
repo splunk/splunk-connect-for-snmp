@@ -46,7 +46,7 @@ celery)
         celery -A splunk_connect_for_snmp.poller worker -l "$LOG_LEVEL" -Q discovery --autoscale=8,"$WORKER_CONCURRENCY" $MAX_TASKS_FLAG $MAX_MEMORY_FLAG
         ;;
     worker-poller)
-        celery -A splunk_connect_for_snmp.poller worker -l "$LOG_LEVEL" -O fair -Q poll --autoscale=8,"$WORKER_CONCURRENCY" $MAX_TASKS_FLAG $MAX_MEMORY_FLAG
+        exec celery -A splunk_connect_for_snmp.poller worker -l "$LOG_LEVEL" -O fair -Q poll --autoscale=8,"$WORKER_CONCURRENCY" $MAX_TASKS_FLAG $MAX_MEMORY_FLAG
         ;;
     worker-sender)
         celery -A splunk_connect_for_snmp.poller worker -l "$LOG_LEVEL" -Q send --autoscale=6,"$WORKER_CONCURRENCY" $MAX_TASKS_FLAG $MAX_MEMORY_FLAG
