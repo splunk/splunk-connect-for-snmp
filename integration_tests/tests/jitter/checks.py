@@ -4,6 +4,18 @@ import math
 from datetime import datetime, timedelta, timezone
 
 
+def _offset_range(window, interval):
+    lower, upper = window if isinstance(window, tuple) else (1, window)
+    return lower, min(upper, interval - 1)
+
+
+def _fingerprint_window(window):
+    if isinstance(window, tuple):
+        lower, upper = window
+        return str(upper) if lower == 1 else f"{lower}-{upper}"
+    return str(window)
+
+
 def expected_policy(address, port, interval, kind, window):
     assert interval > 1 and interval == int(interval)
     interval = int(interval)
@@ -13,13 +25,13 @@ def expected_policy(address, port, interval, kind, window):
     except ValueError:
         address = address.casefold()
     assert kind in ("walk", "poll")
-    effective_window = min(window, interval - 1)
+    lower, upper = _offset_range(window, interval)
     identity = f"v1|{kind}|{address}|{int(port)}|{interval}"
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
     return {
-        "offset": 1 + int(digest, 16) % effective_window,
-        "fingerprint": f"sha256-v1:{window}:{digest}",
-        "effective_window": effective_window,
+        "offset": lower + int(digest, 16) % (upper - lower + 1),
+        "fingerprint": f"sha256-v1:{_fingerprint_window(window)}:{digest}",
+        "effective_window": upper,
     }
 
 
@@ -71,13 +83,16 @@ def assert_policy_transition(
     if requested_enabled:
         algorithm, configured_window, digest = after["fingerprint"].split(":")
         assert algorithm == "sha256-v1"
-        assert int(configured_window) == window
-        effective_window = min(window, interval - 1)
-        previous_window = int(previous.split(":")[1]) if previous else None
-        same_range = previous_window is not None and (
-            min(previous_window, interval - 1) == effective_window
-        )
-        offset = 0 if same_range else 1 + int(digest, 16) % effective_window
+        assert configured_window == _fingerprint_window(window)
+        lower, upper = _offset_range(window, interval)
+        offset = lower + int(digest, 16) % (upper - lower + 1)
+        if previous:
+            previous_bounds = tuple(map(int, previous.split(":")[1].split("-")))
+            previous_window = (
+                previous_bounds[0] if len(previous_bounds) == 1 else previous_bounds
+            )
+            if _offset_range(previous_window, interval) == (lower, upper):
+                offset = 0
         earliest = start + interval + offset
         latest = end + interval + offset
     else:

@@ -270,10 +270,18 @@ scheduler:
   # Beat applies the change to the following run when it reserves that entry.
   pollingJitter:
     enabled: false
+    # Set to false to apply POLL jitter only to configured intervals or profiles.
+    useDefaultPollWindow: true
     # Maximum offset in whole seconds, validated when enabled. Range: 1–86400.
-    # Offset is 1 through min(windowSeconds, polling interval - 1), inclusive.
+    # Offset is 1 through min(defaultWindowSeconds, polling interval - 1), inclusive.
     # It is never zero or a full interval, for intervals greater than 1 second.
-    windowSeconds: 60
+    defaultWindowSeconds: 60
+    # Optional separate window for WALK schedules. Leave unset to use defaultWindowSeconds.
+    walkWindowSeconds: null
+    # Optional POLL windows by interval, such as [{ interval: 200, window: [40, 90] }].
+    pollWindowsByInterval: []
+    # Optional POLL windows by profile name, such as { interface_stats: [40, 90] }.
+    pollWindowsByProfile: {}
 
   # mapping MIB fields to custom names
   # more: https://splunk.github.io/splunk-connect-for-snmp/main/microk8s/configuration/configuring-profiles/#custom-translations

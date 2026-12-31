@@ -1,8 +1,16 @@
-# Rendering fixture only. Phase 1 wires settings but does not change poll timing.
+# Rendering fixture for polling jitter settings.
 scheduler:
   pollingJitter:
     enabled: true
-    windowSeconds: 10
+    useDefaultPollWindow: false
+    walkWindowSeconds: 120
+    pollWindowsByInterval:
+      - interval: 200
+        window: [40, 90]
+      - interval: 600
+        window: 300
+    pollWindowsByProfile:
+      system_profile: 15
   profiles: |
     system_profile:
       frequency: 60

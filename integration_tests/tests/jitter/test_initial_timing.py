@@ -30,6 +30,17 @@ def first_observations(live, expected):
     return first
 
 
+def assert_first_deadline(entry, device, window, started, observed_at):
+    assert_entry_policy(entry, device, window)
+    offset = expected_policy(
+        device["address"], device["port"], entry["interval"], entry["kind"], window
+    )["offset"]
+    baseline = entry["due"] - offset
+    if entry["kind"] == "poll" and entry["interval"] <= 300:
+        baseline -= entry["interval"]
+    assert started <= baseline <= observed_at
+
+
 @pytest.mark.part9
 @pytest.mark.parametrize("enabled", [False, True])
 def test_registration_grouping_and_first_deadlines(jitter_live, enabled):
@@ -60,24 +71,135 @@ def test_registration_grouping_and_first_deadlines(jitter_live, enabled):
     by_label = {device["label"]: device for device in live.devices}
 
     for observed_at, entry in captured.values():
-        assert_entry_policy(entry, by_label[entry["label"]], 20)
-        offset = expected_policy(
-            by_label[entry["label"]]["address"],
-            by_label[entry["label"]]["port"],
-            int(entry["interval"]),
-            entry["kind"],
-            20,
-        )["offset"]
-        baseline = entry["due"] - offset
-        if entry["kind"] == "poll":
-            baseline -= entry["interval"]
-        assert started <= baseline <= observed_at
+        assert_first_deadline(entry, by_label[entry["label"]], 20, started, observed_at)
         if entry["kind"] == "walk":
             assert entry["first_run_kwargs"] == {
                 "_schedule_context": "initial_registration"
             }
         if entry["kind"] == "poll":
             assert set(entry["profiles"]) == {"jitter_short", "jitter_same_frequency"}
+
+
+@pytest.mark.part9
+def test_registration_uses_walk_and_per_interval_poll_windows(
+    jitter_live, setup_splunk
+):
+    live = jitter_live
+    profiles = {
+        **short_profiles(),
+        "jitter_grouped": {
+            "frequency": 10,
+            "varBinds": [["SNMPv2-MIB", "sysDescr", 0]],
+        },
+        "jitter_ranged": {
+            "frequency": 20,
+            "varBinds": [["SNMPv2-MIB", "sysUpTime", 0]],
+        },
+        "jitter_fallback": {
+            "frequency": 30,
+            "varBinds": [["SNMPv2-MIB", "sysUpTime", 0]],
+        },
+    }
+    started, _ = live.configure(
+        profiles,
+        live.inventory(";".join(profiles)),
+        enabled=True,
+        window=3,
+        walk_window=11,
+        poll_windows_by_interval=[
+            {"interval": 10, "window": 6},
+            {"interval": 20, "window": [17, 20]},
+        ],
+    )
+    captured = first_observations(live, len(live.devices) * 4)
+    devices = {device["label"]: device for device in live.devices}
+    poll_windows = {10: 6, 20: (17, 20), 30: 3}
+    for observed_at, entry in captured.values():
+        window = 11 if entry["kind"] == "walk" else poll_windows[entry["interval"]]
+        assert_first_deadline(
+            entry, devices[entry["label"]], window, started, observed_at
+        )
+        if entry["kind"] == "poll" and entry["interval"] == 10:
+            assert set(entry["profiles"]) == {"jitter_short", "jitter_grouped"}
+
+    wait_successful_polls(live, frequencies=tuple(poll_windows))
+    assert_indexed_for_all(live, setup_splunk, started, kinds=("metrics",))
+
+
+@pytest.mark.part9
+def test_selective_polls_keep_default_first_walk_jitter(jitter_live, setup_splunk):
+    live = jitter_live
+    frequency = 25
+    poll_groups = {
+        "IP1": [(("a", "b", "c", "d"), 6), (("e",), (8, 12))],
+        "IP2": [(("e",), (8, 12))],
+        "IP3": [(("a",), 6)],
+        "IP4": [(("ordinary",), None)],
+        "IP5": [(("e",), (8, 12)), (("fixed",), (3, 3))],
+    }
+    profiles = {
+        name: {
+            "frequency": 30 if name == "ordinary" else frequency,
+            "varBinds": [["SNMPv2-MIB", "sysUpTime", 0]],
+        }
+        for name in ("a", "b", "c", "d", "e", "ordinary", "fixed")
+    }
+    expected = {
+        (label, frozenset(names)): window
+        for label, groups in poll_groups.items()
+        for names, window in groups
+    }
+    rows = live.inventory()
+    devices = {device["label"]: device for device in live.devices}
+    for device, row in zip(live.devices, rows, strict=True):
+        row["profiles"] = ";".join(
+            name for names, _ in poll_groups[device["label"]] for name in names
+        )
+
+    settings = {
+        "enabled": True,
+        "window": None,
+        "use_default_poll_window": False,
+        "poll_windows_by_interval": [{"interval": frequency, "window": 6}],
+        "poll_windows_by_profile": {"e": [8, 12], "fixed": [3, 3]},
+    }
+    # Register in two batches so the test runs with the default poller memory.
+    started, _ = live.configure(profiles, rows[:3], **settings)
+    live.wait_entries(sum(1 + len(poll_groups[d["label"]]) for d in live.devices[:3]))
+    live.configure(profiles, rows, **settings)
+    seen = set()
+    count = len(devices) + len(expected)
+    for observed_at, entry in first_observations(live, count).values():
+        label = entry["label"]
+        device = devices[label]
+        if entry["kind"] == "walk":
+            assert_first_deadline(entry, device, 60, started, observed_at)
+            assert entry["first_run_kwargs"] == {
+                "_schedule_context": "initial_registration"
+            }
+            continue
+        names = frozenset(entry["profiles"])
+        identity = label, names
+        window = expected[identity]
+        assert entry["interval"] == (30 if names == {"ordinary"} else frequency)
+        seen.add(identity)
+        if window is None:
+            assert entry["fingerprint"] is None
+        else:
+            assert_first_deadline(entry, device, window, started, observed_at)
+    assert seen == expected.keys()
+
+    wait_for(
+        lambda: {
+            (event["label"], frozenset(event["profiles"]))
+            for event in live.events
+            if event["kind"] == "poll" and event["state"] == "task-succeeded"
+        }
+        >= expected.keys(),
+        "successful POLL delivery for each profile group",
+        live.timeout,
+    )
+    assert_indexed_for_all(live, setup_splunk, started, kinds=("metrics",))
 
 
 @pytest.mark.part9
@@ -137,15 +259,7 @@ def test_initial_300_and_301_second_boundary(jitter_live, setup_splunk):
     devices = {device["label"]: device for device in live.devices}
 
     for observed, entry in captured.values():
-        assert_entry_policy(entry, devices[entry["label"]], 20)
-        device = devices[entry["label"]]
-        offset = expected_policy(
-            device["address"], device["port"], int(entry["interval"]), entry["kind"], 20
-        )["offset"]
-        baseline = entry["due"] - offset
-        if entry["kind"] == "poll" and entry["interval"] == 300:
-            baseline -= 300
-        assert started <= baseline <= observed
+        assert_first_deadline(entry, devices[entry["label"]], 20, started, observed)
     live.wait_count("IP1/poll/300", 1)
     live.wait_count("IP1/poll/301", 1)
     wait_successful_polls(live, frequencies=(300, 301))

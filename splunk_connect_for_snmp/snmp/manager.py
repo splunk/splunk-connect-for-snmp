@@ -953,7 +953,7 @@ class Poller(Task):
 
     def clean_profile_name(self, profile):
         if profile and "__" in profile:
-            profile = profile.split("__")[0]
+            profile = ",".join(name.partition("__")[0] for name in profile.split(","))
         return profile
 
     def match_mapping_to_profile(self, mapping, mib, profile):

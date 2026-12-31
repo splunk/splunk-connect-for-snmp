@@ -410,6 +410,22 @@ class TestProcessSnmpData(TestCase):
         profile = poller.set_profile_name(mapping, metric, mib, varbind_id)
         self.assertEqual(profile, "BaseDeviceData")
 
+    def test_set_profile_name_preserves_contributors_to_a_shared_varbind(self):
+        poller = Poller.__new__(Poller)
+        varbind_id = "SNMPv2-MIB::sysDescr.0"
+        for names, expected in (
+            ("conditional__agent-01:161,standard", "conditional,standard"),
+            ("standard,conditional__agent-01:161", "standard,conditional"),
+            ("first__agent-01:161,second__agent-01:161", "first,second"),
+            ("first,second", "first,second"),
+            ("conditional__agent-01:161", "conditional"),
+        ):
+            with self.subTest(names=names):
+                profile = poller.set_profile_name(
+                    {varbind_id: names}, "sysDescr", "SNMPv2-MIB", varbind_id
+                )
+                self.assertEqual(profile, expected)
+
     def test_set_profile_name_matching_metric(self):
         poller = Poller.__new__(Poller)
         mapping = {

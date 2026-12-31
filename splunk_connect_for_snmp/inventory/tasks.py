@@ -61,11 +61,11 @@ POLL_BASE_PROFILES = human_bool(os.getenv("POLL_BASE_PROFILES", "true"))
 
 @shared_task
 def inventory_setup_poller(work):
+    settings = polling_jitter.JITTER_SETTINGS
     # The first WALK carries this marker so its new POLLs also get an offset.
     # Recovery WALKs omit it and rebuild missing POLLs with their usual timing.
     initial_registration = (
-        polling_jitter.JITTER_SETTINGS.enabled
-        and work.get(SCHEDULE_CONTEXT) == INITIAL_REGISTRATION
+        settings.enabled and work.get(SCHEDULE_CONTEXT) == INITIAL_REGISTRATION
     )
     address = work["address"]
     group = work.get("group")
@@ -115,43 +115,44 @@ def inventory_setup_poller(work):
         )
     logger.debug("Profiles Assigned for host %s: %s", address, assigned_profiles)
     active_schedules: list[str] = []
-    # Profiles with the same frequency share one POLL entry and one offset.
-    for period in assigned_profiles:
-        task_config = generate_poll_task_definition(
-            active_schedules,
-            address,
-            assigned_profiles,
-            period,
-            chain_of_tasks_expiry_time,
-            group,
-        )
-        periodic_obj.manage_task(
-            initial_registration=initial_registration, **task_config
-        )
+    for period, period_profiles in assigned_profiles.items():
+        profile_groups = settings.poll_profile_groups(period, period_profiles, address)
+        # Save additional groups before moving their profiles off the primary.
+        for index in reversed(range(len(profile_groups))):
+            profile_group = profile_groups[index]
+            task_config = generate_poll_task_definition(
+                address,
+                profile_group,
+                period,
+                chain_of_tasks_expiry_time,
+                group,
+                subgroup=profile_group[0] if index else None,
+            )
+            periodic_obj.manage_task(
+                from_registration_walk=initial_registration, **task_config
+            )
+            active_schedules.append(task_config["name"])
 
-    periodic_obj.delete_unused_poll_tasks(f"{address}", active_schedules)
+    periodic_obj.delete_unused_poll_tasks(address, active_schedules)
 
 
 def generate_poll_task_definition(
-    active_schedules,
     address,
-    assigned_profiles,
+    profiles,
     period,
     chain_of_tasks_expiry_time,
     group=None,
+    subgroup=None,
 ):
-    period_profiles = set(assigned_profiles[period])
-    poll_definition = PollTaskGenerator(
+    return PollTaskGenerator(
         target=address,
         schedule_period=period,
         app=app,
         host_group=group,
         chain_of_tasks_expiry_time=chain_of_tasks_expiry_time,
-        profiles=list(period_profiles),
-    )
-    task_config = poll_definition.generate_task_definition()
-    active_schedules.append(task_config.get("name"))
-    return task_config
+        profiles=profiles,
+        subgroup=subgroup,
+    ).generate_task_definition()
 
 
 def add_profile_to_assigned_list(

@@ -221,7 +221,7 @@ def main():
                 continue
             interval = int(definition["schedule"].run_every.total_seconds())
             kind = definition["task"].rsplit(".", 1)[-1]
-            if f"{devices[target]}/{kind}/{interval}" in selected:
+            if schedule_label(definition, devices[target], kind, interval) in selected:
                 removed += connection.delete(key)
         result = {"removed": removed}
     else:
@@ -229,6 +229,12 @@ def main():
     print("JITTER_RESULT=" + json.dumps(result), flush=True)
     connection.close()
     app.close()
+
+
+def schedule_label(definition, label, kind, interval):
+    identity = f"{label}/{kind}/{int(interval)}"
+    _, _, subgroup = definition["name"].partition(";poll;")
+    return f"{identity}/{subgroup}" if subgroup else identity
 
 
 def read_snapshot(connection, conf, devices):
@@ -261,7 +267,7 @@ def read_snapshot(connection, conf, devices):
         last_run = meta.get("last_run_at")
         kind = definition["task"].rsplit(".", 1)[-1]
         label = devices[target]
-        entries[f"{label}/{kind}/{int(interval)}"] = {
+        entries[schedule_label(definition, label, kind, interval)] = {
             "label": label,
             "kind": kind,
             "interval": interval,
@@ -335,6 +341,7 @@ def capture_events(app, devices, duration):
                     "frequency": (
                         frequency if isinstance(frequency, (int, float)) else None
                     ),
+                    "profiles": kwargs.get("profiles") or [],
                 }
         if uuid in received:
             result = dict(

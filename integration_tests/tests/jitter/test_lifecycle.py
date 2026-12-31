@@ -112,6 +112,135 @@ def test_settings_change_preserves_current_run_and_changes_following_run(
     assert_indexed_for_all(live, setup_splunk, changed_at, kinds=("metrics",))
 
 
+@pytest.mark.part13
+def test_poll_adopts_range_after_accepted_deadline(jitter_live, setup_splunk):
+    live = jitter_live
+    frequency = 60
+    old_window, new_window = 7, (9, 12)
+    profiles, rows = short_profiles(), live.inventory()
+    profiles["jitter_short"]["frequency"] = frequency
+    live.configure(
+        profiles,
+        rows,
+        enabled=True,
+        window=3,
+        poll_windows_by_interval=[{"interval": frequency, "window": old_window}],
+    )
+    live.wait_entries(len(live.devices) * 2)
+    key = f"IP1/poll/{frequency}"
+    baseline = live.wait_count(key, 1)["entries"][key]
+    device = next(device for device in live.devices if device["label"] == "IP1")
+    assert (
+        baseline["fingerprint"]
+        == expected_policy(
+            device["address"], device["port"], frequency, "poll", old_window
+        )["fingerprint"]
+    )
+    fingerprint = expected_policy(
+        device["address"], device["port"], frequency, "poll", new_window
+    )["fingerprint"]
+
+    live.configure(
+        profiles,
+        rows,
+        enabled=True,
+        window=3,
+        poll_windows_by_interval=[{"interval": frequency, "window": list(new_window)}],
+    )
+    live.start_events()
+    before, end, after = wait_for(
+        lambda: transition_observation(live, key, baseline["fingerprint"], fingerprint),
+        "the POLL's first reservation with the range override",
+        live.timeout,
+    )
+    assert_preserved(baseline, before, fields=("entry_id", "fingerprint"))
+    assert_policy_transition(before, after, True, new_window, end)
+    accepted = {baseline["count"]: baseline}
+    for snapshot in live.observations:
+        entry = snapshot["entries"].get(key)
+        if entry and baseline["count"] <= entry["count"] <= before["count"]:
+            assert_preserved(baseline, entry, fields=("entry_id", "fingerprint"))
+            assert_preserved(accepted.setdefault(entry["count"], entry), entry)
+
+    wait_for_poll_policy(live, frequency, new_window)
+    event_start = len(live.events)
+    adopted_at = time.time()
+    following = live.wait_count(key, after["count"] + 1)
+    assert_policy_transition(
+        after, following["entries"][key], True, new_window, following["finished_at"]
+    )
+    wait_successful_polls(live, event_start, frequencies=(frequency,))
+    assert_indexed_for_all(live, setup_splunk, adopted_at, kinds=("metrics",))
+
+
+@pytest.mark.part13
+def test_selective_profile_jitter_preserves_accepted_deadlines(
+    jitter_live, setup_splunk
+):
+    live = jitter_live
+    frequency = 60
+    old_window, new_window = 7, (9, 12)
+    profiles = short_profiles()
+    profiles["jitter_short"]["frequency"] = frequency
+    profiles["selected"] = profiles["jitter_short"].copy()
+    rows = live.inventory()
+    rows[0]["profiles"] = "selected;jitter_short"
+
+    live.configure(profiles, rows[:3], enabled=True, window=old_window)
+    live.wait_entries(6)
+    live.configure(profiles, rows, enabled=True, window=old_window)
+    live.wait_entries(len(live.devices) * 2)
+    initial = live.wait_count(f"IP1/poll/{frequency}", 1)["entries"]
+    expected = {}
+    for device in live.devices:
+        key = f"{device['label']}/poll/{frequency}"
+        expected[key] = (
+            expected_policy(
+                device["address"], device["port"], frequency, "poll", new_window
+            )["fingerprint"]
+            if device["label"] == "IP1"
+            else None
+        )
+
+    live.configure(
+        profiles,
+        rows,
+        enabled=True,
+        window=old_window,
+        use_default_poll_window=False,
+        poll_windows_by_profile={"selected": list(new_window)},
+    )
+    live.start_events()
+    for key, fingerprint in expected.items():
+        before, end, after = wait_for(
+            lambda: transition_observation(
+                live, key, initial[key]["fingerprint"], fingerprint
+            ),
+            "the selected or ordinary POLL policy",
+            live.timeout,
+        )
+        assert_preserved(initial[key], before, fields=("entry_id", "fingerprint"))
+        assert_policy_transition(
+            before, after, fingerprint is not None, new_window, end
+        )
+        accepted = {initial[key]["count"]: initial[key]}
+        for snapshot in live.observations:
+            entry = snapshot["entries"].get(key)
+            if entry and initial[key]["count"] <= entry["count"] <= before["count"]:
+                assert_preserved(
+                    initial[key], entry, fields=("entry_id", "fingerprint")
+                )
+                assert_preserved(accepted.setdefault(entry["count"], entry), entry)
+
+    adopted_at, event_start = time.time(), len(live.events)
+    wait_successful_polls(live, event_start, frequencies=(frequency,))
+    entries = live.snapshot()["entries"]
+    for key, entry in initial.items():
+        if entry["kind"] == "walk":
+            assert_preserved(entry, entries[key])
+    assert_indexed_for_all(live, setup_splunk, adopted_at, kinds=("metrics",))
+
+
 @pytest.mark.part9
 @pytest.mark.parametrize("component", ["scheduler", "worker-poller", "worker-sender"])
 def test_component_restart_keeps_identity_and_applied_policy(

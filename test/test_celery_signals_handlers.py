@@ -35,7 +35,7 @@ class TestBeatPolicySignals(TestCase):
 
     def test_worker_signal_import_does_not_load_polling_jitter_settings(self):
         environment = dict(os.environ)
-        environment["POLLING_JITTER_WINDOW_SECONDS"] = "invalid"
+        environment["POLLING_JITTER_DEFAULT_WINDOW_SECONDS"] = "invalid"
         result = subprocess.run(
             [
                 sys.executable,

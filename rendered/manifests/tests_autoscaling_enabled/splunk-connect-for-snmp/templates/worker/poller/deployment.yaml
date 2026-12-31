@@ -125,7 +125,7 @@ spec:
               value: "2400"
             - name: POLLING_JITTER_ENABLED
               value: "false"
-            - name: POLLING_JITTER_WINDOW_SECONDS
+            - name: POLLING_JITTER_DEFAULT_WINDOW_SECONDS
               value: "60"
             - name: USER
               value: "sc4snmp"

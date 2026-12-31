@@ -14,6 +14,7 @@
 # limitations under the License.
 #
 import logging
+import re
 from datetime import timezone
 from typing import List, Set
 
@@ -28,10 +29,10 @@ from .common import polling_jitter
 from .common.polling_jitter import (
     INITIAL_REGISTRATION,
     SCHEDULE_CONTEXT,
-    applied_settings,
-    effective_window_seconds,
+    applied_window,
     first_due,
     schedule_phase,
+    schedule_window,
 )
 from .poller import app
 
@@ -51,14 +52,16 @@ JITTER_POLICY_UPDATE_MAX_ATTEMPTS = 3
 REQUIRED_NEW_TASK_FIELDS = ("name", "task", "schedule", "app")
 
 
-def _load_schedules(match: str) -> List[RedBeatSchedulerEntry]:
+def _load_schedules(
+    match: str, count: int | None = None
+) -> List[RedBeatSchedulerEntry]:
     # Per-key safe replacement for RedBeatSchedulerEntry.get_schedules()/
     # get_schedules_by_target(), which abort the whole scan with a raw
     # KeyError on the first key missing a "definition" field (e.g. a
     # meta-only orphan hash). from_key raises a clean KeyError for such a
     # key instead, so only that key is skipped.
     schedules = []
-    for key in get_redis(app).scan_iter(match):
+    for key in get_redis(app).scan_iter(match, count=count):
         try:
             schedules.append(RedBeatSchedulerEntry.from_key(key, app=app))
         except KeyError:
@@ -73,7 +76,11 @@ def _get_all_schedules() -> List[RedBeatSchedulerEntry]:
 
 
 def _get_schedules_by_target(target: str) -> List[RedBeatSchedulerEntry]:
-    return _load_schedules(f"*{target};*")
+    # Escape Redis glob characters to match the target literally.
+    escaped_target = re.sub(r"[*?\[\]\\]", r"\\\g<0>", target)
+    # Match the full target so device-1 and switch-device-1 stay separate.
+    # MATCH still scans the keyspace. Larger pages reduce post-WALK round trips.
+    return _load_schedules(f"redbeat:sc4snmp;{escaped_target};*", count=256)
 
 
 class CustomPeriodicTaskManager:
@@ -143,19 +150,26 @@ class CustomPeriodicTaskManager:
             periodic_document.reschedule()
 
     def delete_all_tasks_of_host(self, target):
-        RedBeatSchedulerEntry.delete_schedules_by_target(target, app=app)
+        RedBeatSchedulerEntry.delete_schedules_by_target(
+            target, app=app, name_prefix="sc4snmp;"
+        )
 
     def manage_task(
-        self, *, initial_registration=False, inventory_update=False, **task_data
+        self,
+        *,
+        initial_registration=False,
+        inventory_update=False,
+        from_registration_walk=False,
+        **task_data,
     ) -> None:
         """
         Create a missing recurring task or update one already saved.
 
         With jitter enabled, confirmed first registration adds an offset to a
-        new WALK or POLL. Existing phased WALKs use their saved offset for
-        inventory refreshes only while jitter remains enabled. Rebuilding a
-        missing schedule keeps its usual recovery timing. Urgent requests stay
-        due now.
+        new WALK or a POLL with a configured window. Existing phased WALKs use
+        their saved offset for inventory refreshes while jitter is enabled.
+        Rebuilding a missing schedule keeps its usual recovery timing. Urgent
+        requests stay due now.
 
         Phased entries keep their saved timing for definition-only updates.
         If another writer creates the same WALK or POLL first, update that
@@ -165,6 +179,8 @@ class CustomPeriodicTaskManager:
 
         :param initial_registration: Whether the caller confirmed first setup
         :param inventory_update: Whether changed inventory requested this WALK
+        :param from_registration_walk: Whether the device registration WALK set up
+            this POLL
         :param task_data: Full task definition or partial execution request
 
         :return: None
@@ -174,6 +190,8 @@ class CustomPeriodicTaskManager:
         :raises EntryPolicyChanged: If the policy keeps changing during update
         """
         task_name = task_data.get("name")
+        settings = polling_jitter.JITTER_SETTINGS
+        initial_registration = initial_registration or from_registration_walk
         creation_conflict = False
         try:
             periodic_document = RedBeatSchedulerEntry.from_key(
@@ -195,18 +213,32 @@ class CustomPeriodicTaskManager:
                 return
             logger.info("Setting up a new task: %s", task_name)
             periodic_document = RedBeatSchedulerEntry(**task_data)
-            settings = polling_jitter.JITTER_SETTINGS
             polling_task = task_data.get("task") in (WALK_TASK, POLL_TASK)
             # Spread the first polling load for a new device. A missing schedule
             # for an existing device keeps its usual recovery timing.
             try:
                 if initial_registration and polling_task and settings.enabled:
-                    self._save_initial_phase(periodic_document, settings)
-                    return
+                    jitter_window = schedule_window(periodic_document, settings)
+                    if jitter_window:
+                        if from_registration_walk and task_data.get("run_immediately"):
+                            # Keep the accepted deadline if another worker saved it first.
+                            task_data.pop("run_immediately", None)
+                        self._save_initial_phase(
+                            periodic_document, settings, jitter_window
+                        )
+                        return
                 if polling_task:
                     # Another inventory worker may have created this schedule
                     # after our missing-entry check. Never replace its entry.
                     periodic_document.save_guarded(create=True)
+                    logger.debug(
+                        "Saved ordinary polling schedule: task=%s entry_id=%s interval=%s "
+                        "jitter_enabled=%s offset_seconds=0",
+                        periodic_document.task,
+                        periodic_document.entry_id,
+                        periodic_document.schedule.run_every,
+                        "true" if settings.enabled else "false",
+                    )
                 else:
                     periodic_document.save()
                 # Guarded creation already stores the initial timing and immediate
@@ -224,6 +256,25 @@ class CustomPeriodicTaskManager:
                 periodic_document = RedBeatSchedulerEntry.from_key(
                     f"redbeat:{task_name}", app=app
                 )
+        else:
+            if (
+                from_registration_walk
+                and settings.enabled
+                and task_data.get("task") == POLL_TASK
+                and task_data.get("run_immediately")
+            ):
+                poll_kwargs = task_data.get("kwargs") or periodic_document.kwargs
+                interval = task_data.get(
+                    "schedule", periodic_document.schedule
+                ).run_every
+                if settings.window_for(
+                    "poll",
+                    interval.days * 86400 + interval.seconds,
+                    poll_kwargs.get("profiles") or (),
+                    poll_kwargs.get("address"),
+                ):
+                    # A retry of the first WALK must not pull a phased POLL forward.
+                    task_data.pop("run_immediately")
 
         if (
             initial_registration
@@ -247,7 +298,6 @@ class CustomPeriodicTaskManager:
                 periodic_document.task,
                 periodic_document.entry_id,
             )
-            task_data = dict(task_data)
             task_data.pop("run_immediately", None)
 
         self.update_task(
@@ -288,6 +338,7 @@ class CustomPeriodicTaskManager:
         """
         task_name = task_data.get("name")
         entry_id = periodic_document.entry_id
+        settings = polling_jitter.JITTER_SETTINGS
         for attempt in range(JITTER_POLICY_UPDATE_MAX_ATTEMPTS):
             previous_schedule = periodic_document.schedule
             args_list = [
@@ -314,52 +365,57 @@ class CustomPeriodicTaskManager:
                     if (
                         inventory_update
                         and periodic_document.task == WALK_TASK
-                        and polling_jitter.JITTER_SETTINGS.enabled
+                        and settings.enabled
                     ):
                         # For example, settings now say 120s but this WALK still
                         # uses a 60s window. Refresh it using the saved 60s window
                         # until Beat applies the change to a following run.
-                        settings = applied_settings(
-                            periodic_document.jitter_fingerprint
-                        )
-                        _, offset, fingerprint = schedule_phase(
-                            periodic_document, settings
+                        phase = schedule_phase(
+                            periodic_document,
+                            settings,
+                            window=applied_window(periodic_document.jitter_fingerprint),
                         )
                         periodic_document.request_run(
-                            first_due(app.now().astimezone(timezone.utc), offset),
-                            fingerprint=fingerprint,
+                            first_due(app.now().astimezone(timezone.utc), phase.offset),
+                            fingerprint=phase.fingerprint,
                             # A second inventory load can arrive before the first
                             # WALK. Keep its setup context so new POLLs get jitter.
                             preserve_first_run_kwargs=True,
                         )
                         return
-                    if not task_data.get("run_immediately"):
-                        # A POLL of 300 seconds or less can receive new profiles
-                        # without running early. Keep its saved due time and any
-                        # refresh already requested.
-                        periodic_document.update_definition()
-                        return
-                    # Changing a WALK from 30 to 15 minutes changes its SHA-256
-                    # input. Recalculate its marker with the same saved window.
-                    # An unchanged interval uses None to keep the current marker.
-                    request_fingerprint = None
-                    if periodic_document.schedule != previous_schedule:
-                        _, _, request_fingerprint = schedule_phase(
-                            periodic_document,
-                            applied_settings(periodic_document.jitter_fingerprint),
+                    if task_data.get("run_immediately"):
+                        # Changing a WALK from 30 to 15 minutes changes its SHA-256
+                        # input. Recalculate its marker with the same saved window.
+                        # An unchanged interval uses None to keep the current marker.
+                        request_fingerprint = None
+                        if periodic_document.schedule != previous_schedule:
+                            phase = schedule_phase(
+                                periodic_document,
+                                settings,
+                                window=applied_window(
+                                    periodic_document.jitter_fingerprint
+                                ),
+                            )
+                            request_fingerprint = phase.fingerprint
+                        # Restart WALKs run now so recovery starts promptly. Existing
+                        # POLLs above 300 seconds also run now after each WALK.
+                        periodic_document.request_run(
+                            app.now().astimezone(timezone.utc).replace(microsecond=0),
+                            run_immediately=True,
+                            fingerprint=request_fingerprint,
                         )
-                    # Restart WALKs run now so recovery starts promptly. Existing
-                    # POLLs above 300 seconds also run now after each WALK.
-                    periodic_document.request_run(
-                        app.now().astimezone(timezone.utc).replace(microsecond=0),
-                        run_immediately=True,
-                        fingerprint=request_fingerprint,
-                    )
-                    return
-                if periodic_document.task in (WALK_TASK, POLL_TASK):
-                    # Inventory may read an entry before Beat enables jitter on it.
-                    # Do not let this older copy put the previous timing back.
-                    periodic_document.save_guarded()
+                        return
+
+                if periodic_document.jitter_fingerprint or periodic_document.task in (
+                    WALK_TASK,
+                    POLL_TASK,
+                ):
+                    # A phased POLL of 300 seconds or less can receive new profiles
+                    # without running early. Keep its saved due time and any refresh
+                    # already requested.
+                    # Guard ordinary WALKs and POLLs in case Beat applies a jitter
+                    # policy after the entry was loaded.
+                    periodic_document.save(guarded=True)
                 else:
                     periodic_document.save()
                 return
@@ -378,43 +434,48 @@ class CustomPeriodicTaskManager:
                     raise KeyError(periodic_document.key)
 
     def _save_initial_phase(
-        self, entry: RedBeatSchedulerEntry, settings: polling_jitter.JitterSettings
+        self,
+        entry: RedBeatSchedulerEntry,
+        settings: polling_jitter.JitterSettings,
+        window: polling_jitter.JitterWindow,
     ) -> None:
         """
         Save a new WALK or POLL with one offset and an unchanged interval.
 
         :param entry: New WALK or POLL entry that has not been saved
         :param settings: Validated jitter settings
+        :param window: Window resolved from the entry and settings
 
         :return: None
         :raises PollingJitterError: If the polling identity or timing is invalid
         :raises ValueError: If a numeric scheduling value is invalid
         """
-        seconds, offset, fingerprint = schedule_phase(entry, settings)
-        task_type = "walk" if entry.task == WALK_TASK else "poll"
+        phase = schedule_phase(entry, settings, window=window)
+        is_walk = entry.task == WALK_TASK
         baseline = entry.app.now().astimezone(timezone.utc)
         # A new 60s POLL already waits 60s, so add its offset after that wait.
         # WALKs and POLLs above 300s would start now, so they wait only the offset.
-        if task_type == "poll" and seconds <= 300:
+        if not is_walk and phase.interval_seconds <= 300:
             baseline += entry.schedule.run_every
         # Mark the first outgoing WALK so profile setup also phases its new
         # POLLs. Later recurring WALKs omit this marker.
-        first_run_kwargs = (
-            {SCHEDULE_CONTEXT: INITIAL_REGISTRATION} if task_type == "walk" else {}
-        )
-        due = first_due(baseline, offset)
+        first_run_kwargs = {SCHEDULE_CONTEXT: INITIAL_REGISTRATION} if is_walk else {}
+        due = first_due(baseline, phase.offset)
         # Redis and the interval check must agree on this first scheduled time.
         # Ordinary save() can choose a different time for a newly created entry.
-        entry.save_with_first_due(due, fingerprint, first_run_kwargs=first_run_kwargs)
+        entry.save_with_first_due(
+            due, phase.fingerprint, first_run_kwargs=first_run_kwargs
+        )
         logger.debug(
-            "Applied polling jitter: schedule=%s interval_seconds=%s window_seconds=%s "
-            "effective_window_seconds=%s offset_seconds=%s first_due_utc=%s",
-            entry.name,
-            seconds,
-            settings.window_seconds,
-            effective_window_seconds(settings, seconds),
-            offset,
-            due.isoformat(),
+            "Saved initial polling jitter: task=%s entry_id=%s interval_seconds=%s window=%s "
+            'effective_offset_range=%s offset_seconds=%s first_due_utc="%s" jitter_enabled=true',
+            entry.task,
+            entry.entry_id,
+            phase.interval_seconds,
+            phase.window,
+            phase.offset_range,
+            phase.offset,
+            due,
         )
 
     def get_chain_of_task_expiries(self, task_types: List[str]) -> Set[int]:

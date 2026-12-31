@@ -16,7 +16,7 @@ worker:
 scheduler:
   pollingJitter:
     enabled: false
-    windowSeconds: 60
+    defaultWindowSeconds: 60
   profiles: "{}"
   groups: "{}"
 poller:

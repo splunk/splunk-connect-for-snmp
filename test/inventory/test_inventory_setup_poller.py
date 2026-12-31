@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 from celery.schedules import schedule
 
 from splunk_connect_for_snmp.common.inventory_record import InventoryRecord
+from splunk_connect_for_snmp.common.polling_jitter import JitterSettings
 
 
 class TestInventorySetupPoller(TestCase):
@@ -240,16 +241,10 @@ class TestInventorySetupPoller(TestCase):
             generate_poll_task_definition,
         )
 
-        active_schedules = []
         address = "192.168.0.1"
-        assigned_profiles = {
-            60: ["BaseUpTime"],
-            30: ["profile5", "profile2"],
-            20: ["profile1"],
-        }
         period = 30
         result = generate_poll_task_definition(
-            active_schedules, address, assigned_profiles, period, 180
+            address, ["profile5", "profile2"], period, 180
         )
         result["kwargs"]["profiles"] = set(result["kwargs"]["profiles"])
         self.assertEqual("sc4snmp;192.168.0.1;30;poll", result["name"])
@@ -281,4 +276,37 @@ class TestInventorySetupPoller(TestCase):
         self.assertEqual(True, result["enabled"])
         self.assertEqual(False, result["run_immediately"])
 
-        self.assertEqual("sc4snmp;192.168.0.1;30;poll", active_schedules[0])
+    def test_additional_group_failure_keeps_primary_profiles(self):
+        from splunk_connect_for_snmp.inventory import tasks
+
+        manager = Mock()
+        manager.manage_task.side_effect = ConnectionError
+        settings = JitterSettings(
+            enabled=True, poll_windows_by_profile={"profile e": (31, 90)}
+        )
+        with (
+            patch.object(tasks.polling_jitter, "JITTER_SETTINGS", settings),
+            patch.object(tasks, "get_mongo_client"),
+            patch.object(tasks, "ProfilesManager"),
+            patch.object(tasks, "get_inventory"),
+            patch.object(
+                tasks,
+                "assign_profiles",
+                return_value=({120: ["a", "profile e"]}, []),
+            ),
+            patch.object(
+                tasks.customtaskmanager,
+                "CustomPeriodicTaskManager",
+                return_value=manager,
+            ),
+            self.assertRaises(ConnectionError),
+        ):
+            tasks.inventory_setup_poller({"address": "device.example:161"})
+
+        manager.manage_task.assert_called_once()
+        task = manager.manage_task.call_args.kwargs
+        self.assertEqual(
+            "sc4snmp;device.example:161;120;poll;profile%20e", task["name"]
+        )
+        self.assertEqual(["profile e"], task["kwargs"]["profiles"])
+        manager.delete_unused_poll_tasks.assert_not_called()

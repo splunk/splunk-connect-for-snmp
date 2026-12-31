@@ -90,6 +90,7 @@ nav:
       - Traps: "configuration/traps.md"
       - SNMPv3: "configuration/snmpv3.md"
       - Poller: "configuration/poller-configuration.md"
+      - Polling Jitter: "configuration/jitter.md"
       - Workers: "configuration/workers.md"
       - Discovery: "configuration/discovery-configuration.md"
       - Step by Step polling example: "configuration/step-by-step-poll.md"

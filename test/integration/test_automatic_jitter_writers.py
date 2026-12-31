@@ -2,6 +2,7 @@ import runpy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
+from unittest.mock import patch
 
 import pytest
 from celery.schedules import schedule
@@ -394,7 +395,7 @@ def test_walk_interval_update_after_disable_still_requests_immediately(
     entry = reserve_initial(app, entry)
     app.now = lambda: NOW + timedelta(minutes=2)
     monkeypatch.setenv("POLLING_JITTER_ENABLED", "false")
-    monkeypatch.setenv("POLLING_JITTER_WINDOW_SECONDS", "abc")
+    monkeypatch.setenv("POLLING_JITTER_DEFAULT_WINDOW_SECONDS", "abc")
     settings = runpy.run_path(polling_jitter.__file__)["JITTER_SETTINGS"]
     assert (settings.enabled, settings.window_seconds) == (False, 60)
     monkeypatch.setattr(polling_jitter, "JITTER_SETTINGS", settings)
@@ -405,7 +406,9 @@ def test_walk_interval_update_after_disable_still_requests_immediately(
         next(saved(entry))
         assert saved(entry).jitter_fingerprint is None
     data["schedule"] = schedule(900, app=app)
-    manager.manage_task(inventory_update=True, **data)
+    with patch.object(polling_jitter, "schedule_window") as select_window:
+        manager.manage_task(inventory_update=True, **data)
+    select_window.assert_not_called()
     updated = saved(entry)
     assert updated.schedule.run_every == timedelta(seconds=900)
     assert updated._strtobool(updated.run_immediately)

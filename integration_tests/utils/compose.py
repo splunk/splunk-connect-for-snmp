@@ -100,7 +100,7 @@ def prepare_compose(directory, project, image, splunk):
         "ENABLE_FULL_WALK": "false",
         "CONFIG_FROM_MONGO": "false",
         "POLLING_JITTER_ENABLED": "false",
-        "POLLING_JITTER_WINDOW_SECONDS": "60",
+        "POLLING_JITTER_DEFAULT_WINDOW_SECONDS": "60",
         "METRICS_INDEXING_ENABLED": "true",
         "COMPOSE_PROFILES": "",
     }

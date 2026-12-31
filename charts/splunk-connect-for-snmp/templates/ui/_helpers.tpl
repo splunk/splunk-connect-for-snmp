@@ -51,6 +51,7 @@ spec:
             value: {{ quote .Values.UI.enable | default "false" }}
           - name: ENABLE_FULL_WALK
             value: {{ .Values.poller.enableFullWalk | default "false" | quote }}
+          {{- include "splunk-connect-for-snmp.polling-jitter-env" . | nindent 10 }}
           volumeMounts:
             - name: config
               mountPath: "/app/config"

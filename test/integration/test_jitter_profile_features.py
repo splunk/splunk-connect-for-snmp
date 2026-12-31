@@ -169,7 +169,7 @@ def test_poller_setup_continues_after_another_worker_creates_a_frequency(
     }
     configure_mongo(monkeypatch, profiles, inventory_record("short;long", False))
     stale_data = tasks.generate_poll_task_definition(
-        [], ADDRESS, {120: ["RemovedProfile"]}, 120, 120
+        ADDRESS, ["RemovedProfile"], 120, 120
     )
     customtaskmanager.CustomPeriodicTaskManager().manage_task(**stale_data)
     enabled = polling_jitter.JITTER_SETTINGS.enabled
@@ -180,7 +180,7 @@ def test_poller_setup_continues_after_another_worker_creates_a_frequency(
     def create_before_the_other_worker(entry, *args, **kwargs):
         if entry.schedule.run_every == timedelta(seconds=60) and not winning_entries:
             winning_data = tasks.generate_poll_task_definition(
-                [], ADDRESS, {60: ["EarlierProfile"]}, 60, 120
+                ADDRESS, ["EarlierProfile"], 60, 120
             )
             winner = RedBeatSchedulerEntry(**winning_data)
             original_save(winner, *args, **kwargs)
@@ -381,6 +381,8 @@ def test_same_frequency_profile_update_preserves_saved_phase(app, monkeypatch):
 
 def test_profile_removals_delete_only_obsolete_frequencies(app, monkeypatch):
     configure_app(app, monkeypatch)
+    unrelated_keys = {f"unrelated:{index}": "value" for index in range(600)}
+    app.redbeat_redis.mset(unrelated_keys)
     profiles = {
         name: {"frequency": interval, "varBinds": [["SNMPv2-MIB", "sysName", 0]]}
         for name, interval in (("A", 60), ("B", 60), ("C", 120))
@@ -413,6 +415,7 @@ def test_profile_removals_delete_only_obsolete_frequencies(app, monkeypatch):
                 app.redbeat_redis.zscore(app.redbeat_conf.schedule_key, remaining.key)
                 == due
             )
+    assert app.redbeat_redis.exists(*unrelated_keys) == len(unrelated_keys)
 
 
 def test_smart_match_changes_reconcile_frequency_schedules(app, monkeypatch):

@@ -90,8 +90,16 @@ spec:
             value: "false"
           - name: POLLING_JITTER_ENABLED
             value: "true"
-          - name: POLLING_JITTER_WINDOW_SECONDS
-            value: "10"
+          - name: POLLING_JITTER_DEFAULT_WINDOW_SECONDS
+            value: "60"
+          - name: POLLING_JITTER_USE_DEFAULT_POLL_WINDOW
+            value: "false"
+          - name: POLLING_JITTER_WALK_WINDOW_SECONDS
+            value: "120"
+          - name: POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL
+            value: "[{\"interval\":200,\"window\":[40,90]},{\"interval\":600,\"window\":300}]"
+          - name: POLLING_JITTER_POLL_WINDOWS_BY_PROFILE
+            value: "{\"system_profile\":15}"
           volumeMounts:
             - name: config
               mountPath: "/app/config"

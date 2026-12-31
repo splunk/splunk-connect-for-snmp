@@ -226,7 +226,11 @@ See [Discovery configuration](../configuration/discovery-configuration.md) for f
 | Variable                        | Description |
 |---------------------------------|-------------|
 | `SCHEDULER_LOG_LEVEL`            | Logging level of the scheduler, possible options: DEBUG, INFO, WARNING, ERROR, CRITICAL, or FATAL |
-| `POLLING_JITTER_ENABLED`         | Set to `true` to enable [polling jitter](../configuration/poller-configuration.md#polling-jitter). Defaults to `false`. |
-| `POLLING_JITTER_WINDOW_SECONDS`  | Window in whole seconds when jitter is enabled, from 1 through 86,400. Defaults to `60`. |
+| `POLLING_JITTER_ENABLED`         | Set to `true` to enable [polling jitter](../configuration/jitter.md). Defaults to `false`. |
+| `POLLING_JITTER_USE_DEFAULT_POLL_WINDOW` | Defaults to `true`. Set to `false` to apply POLL jitter only where a profile or interval override applies. See [available jitter options](../configuration/jitter.md#available-jitter-options). |
+| `POLLING_JITTER_DEFAULT_WINDOW_SECONDS` | Default window in whole seconds from 1 through 86,400. Defaults to `60`. Applies to POLLs without an override when the default POLL window is enabled, and to WALKs without a separate WALK window. |
+| `POLLING_JITTER_WALK_WINDOW_SECONDS` | Optional WALK window in whole seconds from 1 through 86,400. When set, it takes precedence over `POLLING_JITTER_DEFAULT_WINDOW_SECONDS` for WALKs. |
+| `POLLING_JITTER_POLL_WINDOWS_BY_INTERVAL` | Optional JSON list of POLL overrides. Each entry has an integer `interval` of at least 2 seconds and a `window` containing a maximum offset or inclusive range. Example `.env` value `'[{"interval":200,"window":[40,90]},{"interval":601,"window":300}]'`. |
+| `POLLING_JITTER_POLL_WINDOWS_BY_PROFILE` | Optional JSON object mapping polling profile names to maximum offsets or inclusive ranges in seconds. Example `.env` value `'{"interface_stats":[40,90],"system_metrics":15}'`. |
 
 Once all required variables are configured, proceed to [Deploy the app](./11-deploy-and-run.md).

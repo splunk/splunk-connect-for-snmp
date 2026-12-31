@@ -105,7 +105,7 @@ spec:
             value: "false"
           - name: POLLING_JITTER_ENABLED
             value: "false"
-          - name: POLLING_JITTER_WINDOW_SECONDS
+          - name: POLLING_JITTER_DEFAULT_WINDOW_SECONDS
             value: "60"
           volumeMounts:
             - name: config
