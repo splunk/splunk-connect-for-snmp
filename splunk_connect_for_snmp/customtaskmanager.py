@@ -14,6 +14,7 @@
 # limitations under the License.
 #
 import logging
+import re
 from datetime import timezone
 from typing import List, Set
 
@@ -52,7 +53,7 @@ REQUIRED_NEW_TASK_FIELDS = ("name", "task", "schedule", "app")
 
 
 def _load_schedules(
-    match: str, *, count: int | None = None
+    match: str, count: int | None = None
 ) -> List[RedBeatSchedulerEntry]:
     # Per-key safe replacement for RedBeatSchedulerEntry.get_schedules()/
     # get_schedules_by_target(), which abort the whole scan with a raw
@@ -74,19 +75,11 @@ def _get_all_schedules() -> List[RedBeatSchedulerEntry]:
     return _load_schedules("redbeat:sc4snmp;*")
 
 
-def _escape_redis_glob(value: str) -> str:
-    return (
-        value.replace("\\", "\\\\")
-        .replace("*", r"\*")
-        .replace("?", r"\?")
-        .replace("[", r"\[")
-        .replace("]", r"\]")
-    )
-
-
 def _get_schedules_by_target(target: str) -> List[RedBeatSchedulerEntry]:
+    # Escape Redis glob characters to match the target literally.
+    escaped_target = re.sub(r"[*?\[\]\\]", r"\\\g<0>", target)
+    # Match the full target so device-1 and switch-device-1 stay separate.
     # MATCH still scans the keyspace. Larger pages reduce post-WALK round trips.
-    escaped_target = _escape_redis_glob(target)
     return _load_schedules(f"redbeat:sc4snmp;{escaped_target};*", count=256)
 
 

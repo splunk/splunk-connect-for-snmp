@@ -101,7 +101,7 @@ def profile_walk_callback(app, monkeypatch):
     profile_manager = MagicMock()
     monkeypatch.setattr(inventory_tasks, "ProfilesManager", profile_manager)
 
-    def run(device, interval=120, *, initial=False, profiles=("a", "b", "c", "d", "e")):
+    def run(device, interval=120, initial=False, profiles=("a", "b", "c", "d", "e")):
         get_inventory.return_value = SimpleNamespace(
             address=device, port=161, profiles=profiles, smart_profiles=False
         )

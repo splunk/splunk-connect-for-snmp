@@ -450,7 +450,6 @@ def _calculate_phase(
     interval: int | str,
     task_type: str,
     settings: JitterSettings,
-    *,
     window: JitterWindow | None = None,
 ) -> SchedulingPhase:
     identity = canonical_identity(address, port, interval, task_type)
@@ -488,7 +487,7 @@ def first_due(baseline: datetime, offset: int) -> datetime:
 
 
 def schedule_phase(
-    entry, settings: JitterSettings, *, window: JitterWindow | None = None
+    entry, settings: JitterSettings, window: JitterWindow | None = None
 ) -> SchedulingPhase:
     """
     Calculate an offset from a recurring WALK or POLL definition.

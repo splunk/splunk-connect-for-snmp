@@ -94,7 +94,6 @@ class PollTaskGenerator(TaskGenerator):
         host_group,
         profiles,
         chain_of_tasks_expiry_time,
-        *,
         subgroup=None,
     ):
         super().__init__(target, schedule_period, app, host_group)

@@ -142,7 +142,6 @@ def generate_poll_task_definition(
     period,
     chain_of_tasks_expiry_time,
     group=None,
-    *,
     subgroup=None,
 ):
     return PollTaskGenerator(
